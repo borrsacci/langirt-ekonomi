@@ -1,0 +1,13 @@
+node_modules
+dist
+.env
+.env.local
+*.log
+android/app/build
+android/build
+android/.gradle
+android/local.properties
+android/app/src/main/assets/public
+android/capacitor-cordova-android-plugins
+android/.idea
+android/app/google-services.json
