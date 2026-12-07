@@ -3,6 +3,9 @@ const oddsFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maxim
 const pctFmt = new Intl.NumberFormat('tr-TR', { maximumFractionDigits: 0 });
 
 export const coin = (n: number | string) => coinFmt.format(Number(n));
+const usdFmt = new Intl.NumberFormat('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+/** Dolar: $1.234,50 */
+export const usd = (n: number | string) => '$' + usdFmt.format(Number(n));
 export const odds = (n: number | string) => oddsFmt.format(Number(n));
 export const pct = (x: number) => `%${pctFmt.format(x * 100)}`;
 export const dec = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d).replace('.', ','));

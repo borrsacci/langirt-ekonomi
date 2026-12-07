@@ -53,6 +53,7 @@ export interface Profile {
   is_admin: boolean;
   status: 'pending' | 'active' | 'disabled';
   balance: number;
+  usd: number;
   player_id: string | null;
   created_at: string;
 }

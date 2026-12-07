@@ -30,6 +30,7 @@ interface State {
   owners: PropertyOwner[];
   sponsorships: Sponsorship[];
   rentMult: number;
+  kur: number;
   /** açık tapu teklifleri (bana ait, bana yapılan veya herkese açık) */
   offers: PropertyOffer[];
   groupBonuses: GroupBonus[];
@@ -101,6 +102,7 @@ export const useStore = create<State>((set, get) => {
       supabase.from('app_settings').select('value').eq('key', 'bookmaker').maybeSingle().then(({ data }) => {
         if (data?.value) set({ bookmaker: { ...get().bookmaker, ...(data.value as object) } });
       });
+      rpc<number>('current_kur').then((k) => set({ kur: Number(k) || 100 })).catch(() => null);
       const [p, o, s, m, f, g] = await Promise.all([
         supabase.from('properties').select('*').order('sort'),
         supabase.from('property_owners').select('*'),
@@ -179,7 +181,7 @@ export const useStore = create<State>((set, get) => {
       const uid = get().uid;
       if (!uid) return set({ me: null });
       const { data } = await supabase.from('profiles').select('*').eq('id', uid).maybeSingle();
-      set({ me: data ? num(data as Profile, ['balance']) : null });
+      set({ me: data ? num(data as Profile, ['balance', 'usd']) : null });
     },
     profiles: async () => {
       const { data } = await supabase.from('profiles').select('*').order('display_name');
@@ -279,6 +281,7 @@ export const useStore = create<State>((set, get) => {
     owners: [],
     sponsorships: [],
     rentMult: 1,
+    kur: 100,
     offers: [],
     groupBonuses: [],
     achievements: [],

@@ -7,11 +7,12 @@ import { AuthScreen, NotConfigured, PendingScreen } from './screens/Auth';
 import { CouponsScreen } from './screens/Coupons';
 import { MatchScreen } from './screens/Match';
 import { ProfileScreen } from './screens/Profile';
-import { FinanceScreen } from './screens/Finance';
+import { EconomyScreen } from './screens/Economy';
 import { FootballScreen } from './screens/Football';
 import { LeagueScreen } from './screens/League';
 import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
-import { coin } from './lib/format';
+import { coin, usd } from './lib/format';
+import { rpc } from './lib/api';
 import { checkUpdate, dismissUpdate, type UpdateInfo } from './lib/update';
 import { applyOta, useOta } from './lib/ota';
 
@@ -69,6 +70,10 @@ function Shell() {
   const setTab = useNav((s) => s.go);
   useEffect(() => {
     initPush();
+    // günlük ekonomi kaydı ve pazartesi vergi/fon/faiz işlemleri (ilk açan tetikler, tek sefer çalışır)
+    const tick = () => rpc('economy_tick').catch(() => null);
+    tick();
+    return onResume(tick);
   }, []);
   useEffect(() => {
     document.getElementById('main')?.scrollTo({ top: 0 });
@@ -80,7 +85,6 @@ function Shell() {
   const profiles = useStore((s) => s.profiles);
   const adminBadge = me.is_admin ? queue.length + profiles.filter((p) => p.status === 'pending').length : 0;
   const openBets = useStore((s) => s.myBets.filter((b) => b.status === 'open').length);
-  const canSeeLeague = useStore((s) => s.canSeeEstate);
   const bankAlert = useStore((s) => (s.bank.loan && s.bank.loan.status !== 'closed' && s.bank.loan.arrears > 0 ? 1 : 0)); // görünürlüğü "hiçbir maç" olan kişi langırt kısmını görmez
 
   useEffect(
@@ -113,7 +117,7 @@ function Shell() {
     ['match', 'Maç', CircleDot, live || current?.status === 'open'],
     ['coupons', 'Kuponlar', Ticket, openBets],
     ['football', 'Futbol', Goal, false],
-    ...(canSeeLeague ? ([['estate', 'Finans', Landmark, bankAlert]] as [Tab, string, typeof CircleDot, number][]) : []),
+    ['estate', 'Ekonomi', Landmark, bankAlert],
     ['league', 'Lig', Trophy, false],
   ];
 
@@ -131,6 +135,7 @@ function Shell() {
             className={cn('relative flex items-center gap-2 rounded-full py-1 pl-3 pr-1', tab === 'profile' ? 'bg-felt-2' : 'bg-felt')}
           >
             <Coin value={coin(me.balance)} className="text-brass" />
+            <span className="text-sm font-semibold text-chrome num">{usd(me.usd ?? 0)}</span>
             <span className="flex size-7 items-center justify-center rounded-full bg-pitch font-display text-sm font-bold text-chalk">
               {me.display_name.slice(0, 1).toLocaleUpperCase('tr')}
             </span>
@@ -171,7 +176,7 @@ function Shell() {
         {tab === 'match' && <MatchScreen />}
         {tab === 'coupons' && <CouponsScreen />}
         {tab === 'football' && <FootballScreen />}
-        {tab === 'estate' && (canSeeLeague ? <FinanceScreen /> : <FootballScreen />)}
+        {tab === 'estate' && <EconomyScreen />}
         {tab === 'league' && <LeagueScreen />}
         {tab === 'profile' && <ProfileScreen />}
       </main>

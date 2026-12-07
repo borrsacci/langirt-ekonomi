@@ -4,11 +4,14 @@ import {
   GROUP_COMPLETE_BONUS, LEVEL_NAMES, MAX_PROPERTIES, MAX_SPONSORS, SPONSOR_DRAW, SPONSOR_PRICE, SPONSOR_WIN, rent, sellValue, upgradeCost,
 } from '../../supabase/functions/_shared/estate.ts';
 import { rpc } from '../lib/api';
-import { coin } from '../lib/format';
+import { coin, usd } from '../lib/format';
 import { thump } from '../lib/native';
 import { useStore } from '../lib/store';
 import type { Property, PropertyOffer } from '../lib/types';
 import { Button, Card, Coin, Empty, Section, Sheet, cn, confirm, inputCls, toast } from '../ui/kit';
+
+/** Kira coin ödenir ve kura endekslidir (açılış kuru 100) */
+const kurRent = (r: number, kur: number) => Math.round(r * kur) / 100;
 
 const mult = (m: number) => (m === 1 ? '' : ` (kira çarpanı ×${String(m).replace('.', ',')})`);
 
@@ -20,6 +23,7 @@ export function EstateScreen() {
   const profiles = useStore((s) => s.profiles);
   const players = useStore((s) => s.players).filter((p) => p.active);
   const rentMult = useStore((s) => s.rentMult);
+  const kur = useStore((s) => s.kur);
   const refresh = useStore((s) => s.refresh);
   const [sel, setSel] = useState<Property | null>(null);
   const [rules, setRules] = useState(false);
@@ -37,7 +41,7 @@ export function EstateScreen() {
   };
   const rentOf = (p: Property) => {
     const o = ownerOf(p.id);
-    return rent(p.base_rent, o?.level ?? 0, o ? groupComplete(p.grp, o.user_id) : false, rentMult);
+    return kurRent(rent(p.base_rent, o?.level ?? 0, o ? groupComplete(p.grp, o.user_id) : false, rentMult), kur);
   };
   const mine = owners.filter((o) => o.user_id === me.id);
   const mySponsors = sponsors.filter((s) => s.user_id === me.id);
@@ -67,7 +71,7 @@ export function EstateScreen() {
           </div>
         </div>
         <p className="text-sm text-dim">
-          Admin bir maçı onayladığında her mülk sahibine kirası ödenir; maçta oynamış olman gerekmez{mult(rentMult)}.
+          Mülkler dolarla alınır, kira coin ödenir ve kurla birlikte artar. Onaylanan her maçta kira gelir; maçta oynamış olman gerekmez{mult(rentMult)}. Kiradan %10 stopaj kesilir.
         </p>
         <button onClick={() => setRules(!rules)} className="flex items-center gap-1 text-sm font-semibold text-chrome">
           Kurallar <ChevronDown size={16} className={cn('transition-transform', rules && 'rotate-180')} />
@@ -77,8 +81,8 @@ export function EstateScreen() {
             <li>Her mülkün tek sahibi olur. Kişi başı en fazla {MAX_PROPERTIES} mülk.</li>
             <li>Bir renk grubunun tamamı sendeyse o gruptaki kiraların ×1,5.</li>
             <li>Mülkünü geliştir: çay ocağı → langırt masası → turnuva salonu. Kira ×1,6 / ×2,3 / ×3,2 olur.</li>
-            <li>Bankaya satarsan harcadığın toplamın %70'i geri gelir.</li>
-            <li>Bir katın bütün mülklerine ilk kez sahip olunca katın toplam fiyatının %{GROUP_COMPLETE_BONUS * 100}'u bir kerelik ödül olarak gelir.</li>
+            <li>Bankaya satarsan harcadığın doların %70'i dolar olarak geri gelir.</li>
+            <li>Bir katın bütün mülklerine ilk kez sahip olunca katın toplam dolar fiyatının %{GROUP_COMPLETE_BONUS * 100}'u o günkü kurla coin olarak bir kez ödenir.</li>
             <li>Tapu: mülkünü belli bir kişiye ya da herkese istediğin fiyata satışa çıkarabilirsin. Geliştirmeler mülkle birlikte gider.</li>
             <li>
               Oyuncu sponsorluğu {coin(SPONSOR_PRICE)} coin: oyuncun kazanırsa {SPONSOR_WIN}, berabere kalırsa {SPONSOR_DRAW} coin.
@@ -108,7 +112,7 @@ export function EstateScreen() {
             title={list[0].grp_name}
             action={
               <span className={cn('flex items-center gap-1 text-xs', got ? 'text-win' : 'text-dim')}>
-                {got && <Check size={13} />}Kat ödülü {coin(total * GROUP_COMPLETE_BONUS)}
+                {got && <Check size={13} />}Kat ödülü {coin(Math.round(total * GROUP_COMPLETE_BONUS * kur))}
               </span>
             }
           >
@@ -129,12 +133,12 @@ export function EstateScreen() {
                         <span className="block truncate font-semibold">{p.name}</span>
                         <span className="block truncate text-xs text-dim">
                           {o ? (isMine ? 'Senin' : nameOf(o.user_id)) + (o.level ? ` · ${LEVEL_NAMES[o.level]}` : '') : 'Bankadan satılık'}
-                          {forSale && <span className="ml-1.5 font-semibold text-brass">· Tapu satışta {coin(forSale.price)}</span>}
+                          {forSale && <span className="ml-1.5 font-semibold text-brass">· Tapu satışta {usd(forSale.price)}</span>}
                         </span>
                       </span>
                       <span className="text-right num">
                         <span className="block text-sm font-semibold text-brass">+{coin(rentOf(p))}/maç</span>
-                        <span className="block text-xs text-dim">{o ? '' : `${coin(p.price)} coin`}</span>
+                        <span className="block text-xs text-dim">{o ? '' : usd(p.price)}</span>
                       </span>
                     </span>
                   </button>
@@ -211,6 +215,7 @@ function PropertySheet({
   const props = useStore((s) => s.properties);
   const profiles = useStore((s) => s.profiles);
   const rentMult = useStore((s) => s.rentMult);
+  const kur = useStore((s) => s.kur);
   const offers = useStore((s) => s.offers);
   if (!p) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
   const o = owners.find((x) => x.property_id === p.id);
@@ -235,7 +240,7 @@ function PropertySheet({
             <div className="text-xs text-dim">şu an maç başı kira</div>
           </div>
           <div className="rounded-2xl bg-pitch py-3">
-            <div className="font-display text-2xl font-bold num">{coin(p.price)}</div>
+            <div className="font-display text-2xl font-bold num">{usd(p.price)}</div>
             <div className="text-xs text-dim">fiyat</div>
           </div>
         </div>
@@ -244,7 +249,7 @@ function PropertySheet({
             <div key={n} className={cn('flex justify-between py-1.5 text-sm', i === level && o ? 'font-semibold text-chalk' : 'text-chrome')}>
               <span className="flex items-center gap-1.5">{i === level && o && <Crown size={14} className="text-brass" />}{i === 0 ? 'Geliştirmesiz' : n}</span>
               <span className="num">
-                +{coin(rent(p.base_rent, i, false, rentMult))} / grup tamamsa +{coin(rent(p.base_rent, i, true, rentMult))}
+                +{coin(kurRent(rent(p.base_rent, i, false, rentMult), kur))} / grup tamamsa +{coin(kurRent(rent(p.base_rent, i, true, rentMult), kur))}
               </span>
             </div>
           ))}
@@ -253,20 +258,20 @@ function PropertySheet({
         {!o && (
           <>
             {myCount >= MAX_PROPERTIES && <p className="text-sm text-loss">En fazla {MAX_PROPERTIES} mülkün olabilir. Önce birini sat.</p>}
-            {me.balance < p.price && <p className="text-sm text-loss">Bakiyen yetmiyor ({coin(me.balance)} coin).</p>}
+            {me.usd < p.price && <p className="text-sm text-loss">Doların yetmiyor ({usd(me.usd)}). Döviz bürosundan dolar alabilirsin.</p>}
             <Button
               variant="brass"
               size="lg"
               className="w-full"
-              disabled={myCount >= MAX_PROPERTIES || me.balance < p.price}
+              disabled={myCount >= MAX_PROPERTIES || me.usd < p.price}
               onClick={async () => {
-                if (!(await confirm(`${p.name} satın alınsın mı?`, `${coin(p.price)} coin ödersin. Onaylanan her maçta kira alırsın.`, 'Satın al'))) return;
+                if (!(await confirm(`${p.name} satın alınsın mı?`, `${usd(p.price)} ödersin. Onaylanan her maçta kira alırsın.`, 'Satın al'))) return;
                 await rpc('buy_property', { p_property: p.id });
                 await onDone(`${p.name} artık senin`);
                 onClose();
               }}
             >
-              <Building2 size={18} /> {coin(p.price)} coin'e satın al
+              <Building2 size={18} /> {usd(p.price)} ile satın al
             </Button>
           </>
         )}
@@ -285,27 +290,27 @@ function PropertySheet({
               <Button
                 variant="brass"
                 className="w-full"
-                disabled={me.balance < nextCost}
+                disabled={me.usd < nextCost}
                 onClick={async () => {
-                  if (!(await confirm(`${LEVEL_NAMES[level + 1]} kurulsun mu?`, `${coin(nextCost)} coin. Kira ${coin(rent(p.base_rent, level, groupComplete, rentMult))} → ${coin(rent(p.base_rent, level + 1, groupComplete, rentMult))} olur.`, 'Geliştir'))) return;
+                  if (!(await confirm(`${LEVEL_NAMES[level + 1]} kurulsun mu?`, `${usd(nextCost)}. Kira ${coin(kurRent(rent(p.base_rent, level, groupComplete, rentMult), kur))} → ${coin(kurRent(rent(p.base_rent, level + 1, groupComplete, rentMult), kur))} coin olur.`, 'Geliştir'))) return;
                   await rpc('upgrade_property', { p_property: p.id });
                   await onDone(`${p.name}: ${LEVEL_NAMES[level + 1]} kuruldu`);
                 }}
               >
-                {LEVEL_NAMES[level + 1]} kur · {coin(nextCost)}
+                {LEVEL_NAMES[level + 1]} kur · {usd(nextCost)}
               </Button>
             )}
             <Button
               variant="danger"
               className="w-full"
               onClick={async () => {
-                if (!(await confirm(`${p.name} bankaya satılsın mı?`, `${coin(sellValue(o!.invested))} coin geri alırsın (harcadığın ${coin(o!.invested)} coinin %70'i).`, 'Sat', true))) return;
+                if (!(await confirm(`${p.name} bankaya satılsın mı?`, `${usd(sellValue(o!.invested))} geri alırsın (harcadığın ${usd(o!.invested)} doların %70'i).`, 'Sat', true))) return;
                 await rpc('sell_property', { p_property: p.id });
                 await onDone(`${p.name} satıldı`);
                 onClose();
               }}
             >
-              Bankaya sat · {coin(sellValue(o!.invested))}
+              Bankaya sat · {usd(sellValue(o!.invested))}
             </Button>
             <DeedForm p={p} offer={offer} onDone={onDone} />
           </div>
@@ -327,10 +332,10 @@ function OfferRow({ f, property, seller, level, onDone }: { f: PropertyOffer; pr
         <div className="min-w-0 flex-1">
           <div className="font-semibold">{property.name}</div>
           <div className="text-xs text-dim">
-            {seller} {f.buyer ? 'sana' : 'herkese'} satıyor{level ? ` · ${LEVEL_NAMES[level]}` : ''} · bankadan fiyatı {coin(property.price)}
+            {seller} {f.buyer ? 'sana' : 'herkese'} satıyor{level ? ` · ${LEVEL_NAMES[level]}` : ''} · bankadan fiyatı {usd(property.price)}
           </div>
         </div>
-        <Coin value={coin(f.price)} className="shrink-0 font-display text-lg text-brass" />
+        <span className="shrink-0 font-display text-lg font-bold text-brass num">{usd(f.price)}</span>
       </div>
       {full && <p className="text-xs text-loss">En fazla {MAX_PROPERTIES} mülkün olabilir.</p>}
       <div className="flex gap-2">
@@ -338,14 +343,14 @@ function OfferRow({ f, property, seller, level, onDone }: { f: PropertyOffer; pr
           size="sm"
           variant="brass"
           className="flex-1"
-          disabled={full || me.balance < f.price}
+          disabled={full || me.usd < f.price}
           onClick={async () => {
-            if (!(await confirm(`${property.name} tapusu alınsın mı?`, `${coin(f.price)} coin ${seller} adlı kişiye ödenir. Geliştirmeler mülkle birlikte gelir; bankaya satışta ödediğin fiyatın %70'i döner.`, 'Satın al'))) return;
+            if (!(await confirm(`${property.name} tapusu alınsın mı?`, `${usd(f.price)} ${seller} adlı kişiye ödenir. Geliştirmeler mülkle birlikte gelir; bankaya satışta ödediğin fiyatın %70'i döner.`, 'Satın al'))) return;
             await rpc('accept_offer', { p_offer: f.id, p_price: f.price });
             await onDone(`${property.name} artık senin`);
           }}
         >
-          {me.balance < f.price ? 'Bakiye yetmiyor' : 'Satın al'}
+          {me.usd < f.price ? 'Dolar yetmiyor' : 'Satın al'}
         </Button>
         {f.buyer === me.id && (
           <Button
@@ -381,7 +386,7 @@ function DeedForm({ p, offer, onDone }: { p: Property; offer?: PropertyOffer; on
       {offer ? (
         <div className="flex items-center justify-between gap-3">
           <span className="text-sm text-chrome">
-            {nameOf(offer.buyer)[0].toLocaleUpperCase('tr') + nameOf(offer.buyer).slice(1)} {coin(offer.price)} coin'e satışta
+            {nameOf(offer.buyer)[0].toLocaleUpperCase('tr') + nameOf(offer.buyer).slice(1)} {usd(offer.price)} ile satışta
           </span>
           <Button
             size="sm"
@@ -404,7 +409,7 @@ function DeedForm({ p, offer, onDone }: { p: Property; offer?: PropertyOffer; on
             ))}
           </select>
           <div className="flex gap-2">
-            <input inputMode="decimal" className={cn(inputCls, 'flex-1')} placeholder="Fiyat" value={raw} onChange={(e) => setRaw(e.target.value.replace(/[^0-9.,]/g, ''))} />
+            <input inputMode="decimal" className={cn(inputCls, 'flex-1')} placeholder="Fiyat ($)" value={raw} onChange={(e) => setRaw(e.target.value.replace(/[^0-9.,]/g, ''))} />
             <Button
               variant="brass"
               disabled={!ok}
