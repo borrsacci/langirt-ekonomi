@@ -1041,6 +1041,12 @@ d('veritabanı kuralları', () => {
     expect(candles.length).toBeGreaterThan(0);
     expect(Number(candles.at(-1).h)).toBeGreaterThanOrEqual(Number(candles.at(-1).l));
     expect(candles.reduce((a: number, c: any) => a + c.matches, 0)).toBeGreaterThanOrEqual(1);
+    // günlük mumlar: açılış önceki kapanış, hacim işlem gören lot
+    const daily = await as(U2, 'select * from stock_candles_daily($1, 30)', ['IDDA']);
+    expect(daily.length).toBeGreaterThan(0);
+    const lastD = daily.at(-1);
+    expect(Number(lastD.h)).toBeGreaterThanOrEqual(Math.max(Number(lastD.o), Number(lastD.c)));
+    expect(lastD.volume).toBe((await one(`select sum(shares)::int s from stock_trades where stock_id='IDDA'`)).s);
     // şirket haberi
     await admin.query('select private.snapshot_today()');
     expect((await one(`select count(*)::int c from stock_news`)).c).toBe(6);
@@ -1157,6 +1163,9 @@ d('veritabanı kuralları', () => {
     expect(await bal(U4)).toBeLessThan(c0);
     expect(await bal(U4)).toBeGreaterThan(c0 - Number(q.buy) * 0.03);
     await expectErr(as(U4, 'select fx_sell(100000, null)'), /Yetersiz dolar/);
+    const fxd = await as(U4, 'select * from fx_candles_daily(30)');
+    expect(fxd.length).toBeGreaterThan(0);
+    expect(Number(fxd.at(-1).volume)).toBeGreaterThanOrEqual(200);
     await expectErr(as(U4, 'select fx_buy(6000, null)'), /yarısından fazlası/);
     // dolar transferi
     await as(U4, 'select fx_buy(10, null)');

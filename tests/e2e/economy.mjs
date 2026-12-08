@@ -89,17 +89,23 @@ try {
   await c.getByRole('button', { name: 'Borsa', exact: true }).click();
   await c.getByText('Dolar Holding').click();
   await wait(800);
-  await c.getByRole('button', { name: /^Al · / }).click();
-  await c.getByRole('button', { name: 'Al', exact: true }).click();
-  await c.getByText('10 lot alındı').waitFor();
-  // birkaç işlem daha → mumlar
-  for (const x of ['50', '1']) {
-    await c.getByRole('button', { name: x, exact: true }).click();
-    await wait(400);
-    await c.getByRole('button', { name: /^Al · / }).click();
-    await c.getByRole('button', { name: 'Al', exact: true }).click();
+  for (const x of ['10', '50', '1']) {
+    await c.getByRole('button', { name: `${x} lot`, exact: true }).click();
+    await wait(500);
+    await c.getByRole('button', { name: `${x} lot al`, exact: true }).click();
+    await c.getByRole('button', { name: 'Al', exact: true }).last().click();
     await c.getByText(`${x} lot alındı`).waitFor();
+    await wait(300);
   }
+  await wait(600);
+  await shot(c, 'borsa-hisse-ust');
+  // klavye: lot alanına odaklanınca alt menü gizlenir
+  await c.getByLabel('Lot').focus();
+  await wait(200);
+  check(!(await c.locator('nav').isVisible()), 'yazarken alt menü görünüyor');
+  await c.getByLabel('Lot').blur();
+  await wait(200);
+  check(await c.locator('nav').isVisible(), 'yazma bitince alt menü geri gelmedi');
   await wait(900);
   await shot(c, 'borsa-hisse');
   check((await db.query(`select shares from stock_holdings where user_id=$1 and stock_id='DLRH'`, [caner.id])).rows[0]?.shares === 61, 'hisse alınmadı');
@@ -107,6 +113,7 @@ try {
   await closeSheet(c);
   await wait(300);
   await shot(c, 'borsa-liste');
+  await c.mouse.wheel(0, 0);
 
   // Görevler: döviz + borsa görevi bugün tamamlandı (hangileri düştüyse)
   await c.getByRole('button', { name: 'Görevler', exact: true }).click();

@@ -125,7 +125,7 @@ export function Sheet({ open, onClose, children, title }: { open: boolean; onClo
             onClick={onClose}
           />
           <motion.div
-            className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[88vh] max-w-lg flex-col rounded-t-3xl border-t border-line bg-felt pb-safe"
+            className="fixed inset-x-0 bottom-0 z-50 mx-auto flex max-h-[88vh] supports-[height:100dvh]:max-h-[88dvh] max-w-lg flex-col rounded-t-3xl border-t border-line bg-felt pb-safe"
             initial={{ y: '100%' }}
             animate={{ y: 0 }}
             exit={{ y: '100%' }}

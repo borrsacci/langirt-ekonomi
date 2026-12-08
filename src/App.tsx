@@ -13,6 +13,7 @@ import { LeagueScreen } from './screens/League';
 import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
 import { coin, usd } from './lib/format';
 import { rpc } from './lib/api';
+import { useKeyboardOpen } from './lib/keyboard';
 import { checkUpdate, dismissUpdate, type UpdateInfo } from './lib/update';
 import { applyOta, useOta } from './lib/ota';
 
@@ -68,6 +69,7 @@ function Splash() {
 function Shell() {
   const tab = useNav((s) => s.tab);
   const setTab = useNav((s) => s.go);
+  const keyboard = useKeyboardOpen();
   useEffect(() => {
     initPush();
     // günlük ekonomi kaydı ve pazartesi vergi/fon/faiz işlemleri (ilk açan tetikler, tek sefer çalışır)
@@ -181,7 +183,7 @@ function Shell() {
         {tab === 'profile' && <ProfileScreen />}
       </main>
 
-      <nav className="pb-safe shrink-0 border-t border-line/60 bg-pitch/95">
+      <nav className={cn('pb-safe shrink-0 border-t border-line/60 bg-pitch/95', keyboard && 'hidden')}>
         <div className="mx-auto flex max-w-lg">
           {items.map(([k, label, Icon, badge]) => (
             <button key={k} onClick={() => go(k)} className={cn('relative flex h-16 flex-1 flex-col items-center justify-center gap-1', tab === k ? 'text-chalk' : 'text-dim')}>

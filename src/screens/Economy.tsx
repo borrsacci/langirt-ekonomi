@@ -1,4 +1,4 @@
-import { ArrowDownRight, ArrowUpRight, Check, Lock, RefreshCw } from 'lucide-react';
+import { Check, Lock, RefreshCw } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
 import { errText, rpc } from '../lib/api';
 import { coin, usd } from '../lib/format';
@@ -205,87 +205,130 @@ type Stock = {
   id: string; kind: 'company' | 'player'; name: string; sector: string; player_id: string | null; price: number; held: number;
   change_1d: number | null; halted: boolean; my_shares: number; my_cost: number; description: string;
 };
+/** Pozisyon: lot, ortalama maliyet (lot başı, komisyon dahil), piyasa değeri, kâr/zarar */
+const position = (s: Stock) => {
+  const value = s.my_shares * s.price;
+  const avg = s.my_shares ? s.my_cost / s.my_shares : 0;
+  const pl = value - s.my_cost;
+  return { value, avg, pl, plPct: s.my_cost > 0 ? pl / s.my_cost : 0 };
+};
+const money = (n: number) => n.toLocaleString('tr-TR', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + money(Math.abs(n));
+const tone = (n: number) => (n > 0.004 ? 'text-[#26a69a]' : n < -0.004 ? 'text-[#ef5350]' : 'text-chrome');
 
 function StocksView() {
+  const cash = useStore((s) => s.me?.balance ?? 0);
   const { data, err, load } = useLoad(async () =>
     (await rpc<Stock[]>('stock_board')).map((s) => ({ ...s, price: Number(s.price), my_cost: Number(s.my_cost), change_1d: s.change_1d === null ? null : Number(s.change_1d) })),
   );
   const [open, setOpen] = useState<string | null>(null);
-  const [filter, setFilter] = useState<'all' | 'company' | 'player' | 'mine'>('all');
+  const [filter, setFilter] = useState<'company' | 'player'>('company');
   if (err) return <Empty title="Borsa açılamadı">{err}</Empty>;
   if (!data) return <Empty title="Yükleniyor" />;
   const sel = data.find((s) => s.id === open) ?? null;
   const mine = data.filter((s) => s.my_shares > 0);
-  const portfolio = mine.reduce((t, s) => t + s.my_shares * s.price, 0);
+  const value = mine.reduce((t, s) => t + s.my_shares * s.price, 0);
   const cost = mine.reduce((t, s) => t + s.my_cost, 0);
-  const list = data.filter((s) => (filter === 'all' ? true : filter === 'mine' ? s.my_shares > 0 : s.kind === filter));
+  const today = mine.reduce((t, s) => t + (s.change_1d === null ? 0 : s.my_shares * (s.price - s.price / (1 + s.change_1d))), 0);
+  const list = data.filter((s) => s.kind === filter);
   return (
     <div className="space-y-5 pt-4">
-      {mine.length > 0 && (
-        <Card className="flex items-end justify-between">
+      <Card className="space-y-3">
+        <div className="flex items-end justify-between gap-3">
           <div>
-            <div className="text-sm text-dim">Portföyün</div>
-            <Coin value={coin(Math.round(portfolio))} className="font-display text-2xl text-brass" />
+            <div className="text-xs text-dim">Portföy değeri</div>
+            <div className="font-display text-3xl font-bold num">{money(value)}</div>
           </div>
-          <div className={cn('text-right font-semibold num', portfolio >= cost ? 'text-win' : 'text-loss')}>
-            {portfolio >= cost ? '+' : '−'}{coin(Math.abs(Math.round(portfolio - cost)))}
-            <div className="text-xs font-normal text-dim">maliyete göre</div>
+          <div className="text-right text-sm num">
+            <div className={cn('font-semibold', tone(value - cost))}>{signed(value - cost)} {cost > 0 && `(%${money(Math.abs(((value - cost) / cost) * 100))})`}</div>
+            <div className="text-xs text-dim">toplam K/Z</div>
           </div>
-        </Card>
+        </div>
+        <div className="grid grid-cols-3 gap-2 border-t border-line/60 pt-3 text-xs">
+          <div><div className="text-dim">Maliyet</div><div className="font-semibold num text-chalk">{money(cost)}</div></div>
+          <div><div className="text-dim">Bugün</div><div className={cn('font-semibold num', tone(today))}>{signed(today)}</div></div>
+          <div className="text-right"><div className="text-dim">Nakit</div><div className="font-semibold num text-chalk">{money(cash)}</div></div>
+        </div>
+      </Card>
+
+      {mine.length > 0 && (
+        <Section title="Pozisyonlarım">
+          <div className="overflow-hidden rounded-xl bg-felt">
+            <div className="grid grid-cols-[1fr_auto_auto] gap-x-3 border-b border-line/60 px-4 py-2 text-[11px] text-dim">
+              <span>Hisse · lot</span><span className="text-right">Ort. / Son</span><span className="w-20 text-right">K/Z</span>
+            </div>
+            {mine.map((s) => {
+              const p = position(s);
+              return (
+                <button key={s.id} onClick={() => setOpen(s.id)} className="grid w-full grid-cols-[1fr_auto_auto] items-center gap-x-3 border-b border-line/30 px-4 py-2.5 text-left last:border-0 active:bg-felt-2">
+                  <div className="min-w-0">
+                    <div className="truncate text-sm font-semibold">{s.name}</div>
+                    <div className="text-xs text-dim num">{s.my_shares} lot · {money(p.value)}</div>
+                  </div>
+                  <div className="text-right text-xs num">
+                    <div className="text-dim">{money(p.avg)}</div>
+                    <div className="font-semibold text-chalk">{money(s.price)}</div>
+                  </div>
+                  <div className={cn('w-20 text-right text-xs font-semibold num', tone(p.pl))}>
+                    <div>%{p.plPct >= 0 ? '' : '−'}{money(Math.abs(p.plPct * 100))}</div>
+                    <div className="font-normal">{signed(p.pl)}</div>
+                  </div>
+                </button>
+              );
+            })}
+          </div>
+        </Section>
       )}
-      <div className="flex gap-1.5">
-        {([['all', 'Tümü'], ['company', 'Şirketler'], ['player', 'Oyuncular'], ['mine', 'Elimdekiler']] as const).map(([k, l]) => (
-          <button key={k} onClick={() => setFilter(k)} className={cn('rounded-lg px-3 py-1.5 text-xs font-semibold', filter === k ? 'bg-felt-2 text-chalk' : 'text-dim')}>
-            {l}
-          </button>
-        ))}
-      </div>
-      <div className="space-y-1.5">
-        {list.map((s) => (
-          <button key={s.id} onClick={() => setOpen(s.id)} className="flex w-full items-center gap-3 rounded-xl bg-felt px-4 py-3 text-left active:bg-felt-2">
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-1.5 font-semibold">
-                <span className="truncate">{s.name}</span>
-                {s.halted && <Lock size={13} className="shrink-0 text-brass" aria-label="İşleme kapalı" />}
+
+      <Section title="Piyasa">
+        <div className="flex gap-1.5">
+          {([['company', 'Şirketler'], ['player', 'Oyuncular']] as const).map(([k, l]) => (
+            <button key={k} onClick={() => setFilter(k)} className={cn('rounded-lg px-3 py-1.5 text-xs font-semibold', filter === k ? 'bg-felt-2 text-chalk' : 'text-dim')}>{l}</button>
+          ))}
+        </div>
+        <div className="overflow-hidden rounded-xl bg-felt">
+          {list.map((s) => (
+            <button key={s.id} onClick={() => setOpen(s.id)} className="flex w-full items-center gap-3 border-b border-line/30 px-4 py-3 text-left last:border-0 active:bg-felt-2">
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-1.5 text-sm font-semibold">
+                  <span className="truncate">{s.name}</span>
+                  {s.halted && <Lock size={12} className="shrink-0 text-brass" aria-label="İşleme kapalı" />}
+                </div>
+                <div className="text-xs text-dim">{s.kind === 'player' ? 'Oyuncu hissesi' : `${s.id} · ${s.sector}`}</div>
               </div>
-              <div className="text-xs text-dim">
-                {s.kind === 'player' ? 'Oyuncu' : `${s.id} · ${s.sector}`}
-                {s.my_shares > 0 && <span className="text-chrome"> · {s.my_shares} lot sende</span>}
+              <div className="text-right">
+                <div className="text-sm font-semibold num">{money(s.price)}</div>
+                <ChangePill x={s.change_1d} />
               </div>
-            </div>
-            <div className="text-right">
-              <div className="font-semibold num">{coin(s.price)}</div>
-              <Change x={s.change_1d} />
-            </div>
-          </button>
-        ))}
-        {list.length === 0 && <Empty title="Burada hisse yok" />}
-      </div>
+            </button>
+          ))}
+          {list.length === 0 && <Empty title="Burada hisse yok" />}
+        </div>
+      </Section>
       <p className="px-1 text-xs leading-relaxed text-dim">
-        Her hissede 1.000 lot var. Alım fiyatı yükseltir, satış düşürür. Oyuncu hisseleri galibiyet ve golle değer kazanır, maçtayken işleme kapanır. Bir hissenin en fazla %20'sine sahip olabilirsin. Komisyon %1, satış kârına %10 stopaj. Şirketler her pazartesi temettü öder.
+        Her hissede 1.000 lot var; alım fiyatı yükseltir, satış düşürür. Oyuncu hisseleri galibiyet ve golle değer kazanır, oyuncu maçtayken işleme kapanır. Bir hissenin en fazla %20'si senin olabilir. Komisyon %1, satış kârına %10 stopaj. Şirketler her pazartesi temettü öder. Ortalama maliyete komisyon dahildir.
       </p>
       <StockSheet stock={sel} onClose={() => setOpen(null)} onDone={load} />
     </div>
   );
 }
 
-function Change({ x }: { x: number | null }) {
-  if (x === null || Math.abs(x) < 0.0005) return <div className="text-xs text-dim num">—</div>;
-  const up = x > 0;
+function ChangePill({ x }: { x: number | null }) {
+  const v = x ?? 0;
   return (
-    <div className={cn('flex items-center justify-end gap-0.5 text-xs font-semibold num', up ? 'text-win' : 'text-loss')}>
-      {up ? <ArrowUpRight size={13} /> : <ArrowDownRight size={13} />}
-      {pctTxt(Math.abs(x))}
-    </div>
+    <span className={cn('mt-0.5 inline-block min-w-[58px] rounded px-1.5 py-0.5 text-center text-[11px] font-semibold num',
+      Math.abs(v) < 0.0005 ? 'bg-felt-2 text-dim' : v > 0 ? 'bg-[#26a69a]/20 text-[#26a69a]' : 'bg-[#ef5350]/20 text-[#ef5350]')}>
+      {Math.abs(v) < 0.0005 ? '%0,00' : `${v > 0 ? '+' : '−'}%${money(Math.abs(v * 100))}`}
+    </span>
   );
 }
 
 function StockSheet({ stock, onClose, onDone }: { stock: Stock | null; onClose: () => void; onDone: () => Promise<void> }) {
   const me = useStore((s) => s.me)!;
   const refresh = useStore((s) => s.refresh);
-  const [bucket, setBucket] = useState<'15m' | 'hour' | 'day'>('hour');
   const [candles, setCandles] = useState<Candle[] | null>(null);
   const [news, setNews] = useState<{ day: string; text: string; change: number }[]>([]);
+  const [side, setSide] = useState<'buy' | 'sell'>('buy');
   const [lots, setLots] = useState('10');
   const [quote, setQuote] = useState<{ buy: number | null; sell: number | null } | null>(null);
   const [busy, setBusy] = useState(false);
@@ -294,14 +337,17 @@ function StockSheet({ stock, onClose, onDone }: { stock: Stock | null; onClose: 
   useEffect(() => {
     if (!stock) return;
     setCandles(null);
-    rpc<Candle[]>('stock_candles', { p_stock: stock.id, p_bucket: bucket, p_limit: 120 }).then((c) =>
-      setCandles(c.map((x) => ({ t: x.t, o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c), matches: x.matches }))),
+    rpc<Candle[]>('stock_candles_daily', { p_stock: stock.id, p_days: 365 }).then((c) =>
+      setCandles(c.map((x) => ({ t: String(x.t).slice(0, 10), o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c), volume: Number(x.volume), matches: x.matches }))),
     );
-  }, [stock?.id, bucket, stock?.price]);
+  }, [stock?.id, stock?.price]);
   useEffect(() => {
-    if (!stock || stock.kind !== 'company') return setNews([]);
+    if (!stock) return;
+    setSide(stock.my_shares > 0 ? side : 'buy');
+    if (stock.kind !== 'company') return setNews([]);
     supabase.from('stock_news').select('day,text,change').eq('stock_id', stock.id).order('day', { ascending: false }).limit(5)
       .then(({ data }) => setNews((data ?? []).map((x) => ({ ...x, change: Number(x.change) }))));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [stock?.id]);
   useEffect(() => {
     if (!stock || n < 1) return setQuote(null);
@@ -314,20 +360,24 @@ function StockSheet({ stock, onClose, onDone }: { stock: Stock | null; onClose: 
   }, [stock?.id, n, stock?.price]);
 
   if (!stock) return <Sheet open={false} onClose={onClose}>{null}</Sheet>;
-  const trade = async (side: 'buy' | 'sell') => {
-    if (!quote) return;
-    const amount = side === 'buy' ? quote.buy : quote.sell;
-    if (amount === null) return;
+  const pos = position(stock);
+  const total = side === 'buy' ? quote?.buy : quote?.sell;
+  const maxBuy = Math.min(200 - stock.my_shares, 1000 - stock.held);
+  const tooMany = side === 'buy' ? n > maxBuy : n > stock.my_shares;
+  const cantPay = side === 'buy' && total != null && me.balance < total;
+  const sellPl = side === 'sell' && total != null && stock.my_shares > 0 ? total - (stock.my_cost * n) / stock.my_shares : null;
+  const trade = async () => {
+    if (total == null) return;
     const ok = await confirm(
       side === 'buy' ? `${n} lot ${stock.name} alınsın mı?` : `${n} lot ${stock.name} satılsın mı?`,
-      side === 'buy' ? `En fazla ${coin(amount)} coin ödersin (komisyon dahil).` : `Yaklaşık ${coin(amount)} coin alırsın; kâr varsa %10 stopaj kesilir.`,
+      side === 'buy' ? `En fazla ${money(total)} coin ödersin (komisyon dahil).` : `En az ${money(total)} coin alırsın; kâr varsa %10 stopaj kesilir.`,
       side === 'buy' ? 'Al' : 'Sat',
     );
     if (!ok) return;
     setBusy(true);
     try {
-      if (side === 'buy') await rpc('buy_stock', { p_stock: stock.id, p_shares: n, p_max_cost: amount });
-      else await rpc('sell_stock', { p_stock: stock.id, p_shares: n, p_min_amount: amount });
+      if (side === 'buy') await rpc('buy_stock', { p_stock: stock.id, p_shares: n, p_max_cost: total });
+      else await rpc('sell_stock', { p_stock: stock.id, p_shares: n, p_min_amount: total });
       thump();
       toast(side === 'buy' ? `${n} lot alındı` : `${n} lot satıldı`);
       await Promise.all([onDone(), refresh('me')]);
@@ -337,62 +387,92 @@ function StockSheet({ stock, onClose, onDone }: { stock: Stock | null; onClose: 
       setBusy(false);
     }
   };
+  const step = (d: number) => setLots(String(Math.max(1, n + d)));
   return (
     <Sheet open onClose={onClose} title={stock.name}>
       <div className="space-y-4">
         <div className="flex items-end justify-between">
           <div>
-            <div className="font-display text-3xl font-bold num">{coin(stock.price)}</div>
-            <div className="text-xs text-dim">{stock.description}</div>
+            <div className="font-display text-3xl font-bold num">{money(stock.price)}</div>
+            <div className="text-xs text-dim">{stock.kind === 'player' ? 'Oyuncu hissesi' : `${stock.id} · ${stock.sector}`} · {stock.held} lot halkta</div>
           </div>
-          <Change x={stock.change_1d} />
+          <ChangePill x={stock.change_1d} />
         </div>
-        <div className="flex gap-1">
-          {([['15m', '15 dk'], ['hour', 'Saat'], ['day', 'Gün']] as const).map(([k, l]) => (
-            <button key={k} onClick={() => setBucket(k)} className={cn('rounded-md px-2.5 py-1 text-xs font-semibold', bucket === k ? 'bg-felt-2 text-chalk' : 'text-dim')}>
-              {l}
-            </button>
-          ))}
-          {stock.kind === 'player' && <span className="ml-auto self-center text-[11px] text-dim">● maç işareti</span>}
+
+        <div className="h-72 overflow-hidden rounded-xl bg-[#0b2019]">
+          {candles ? <CandleChart data={candles} /> : <div className="grid h-full place-items-center text-sm text-dim">Yükleniyor</div>}
         </div>
-        <div className="h-56 overflow-hidden rounded-xl bg-pitch">{candles ? <CandleChart data={candles} /> : null}</div>
+
+        {stock.my_shares > 0 && (
+          <div className="grid grid-cols-3 gap-px overflow-hidden rounded-xl bg-line/40 text-center text-xs">
+            {[
+              ['Lot', String(stock.my_shares)],
+              ['Ort. maliyet', money(pos.avg)],
+              ['Son fiyat', money(stock.price)],
+              ['Maliyet', money(stock.my_cost)],
+              ['Piyasa değeri', money(pos.value)],
+            ].map(([l, v]) => (
+              <div key={l} className="bg-felt-2 py-2"><div className="text-dim">{l}</div><div className="font-semibold num">{v}</div></div>
+            ))}
+            <div className="bg-felt-2 py-2">
+              <div className="text-dim">K/Z</div>
+              <div className={cn('font-semibold num', tone(pos.pl))}>%{pos.plPct < 0 ? '−' : ''}{money(Math.abs(pos.plPct * 100))}</div>
+            </div>
+          </div>
+        )}
+
         {news.length > 0 && (
           <div className="space-y-1">
             {news.map((x) => (
               <div key={x.day} className="flex justify-between gap-3 text-sm">
                 <span className="text-chrome">{x.text}</span>
-                <span className={cn('shrink-0 num', x.change >= 0 ? 'text-win' : 'text-loss')}>{signPct(x.change)}</span>
+                <span className={cn('shrink-0 num', tone(x.change))}>{signPct(x.change)}</span>
               </div>
             ))}
           </div>
         )}
-        <div className="grid grid-cols-3 gap-2 text-center text-sm">
-          <div className="rounded-xl bg-pitch py-2"><div className="font-semibold num">{stock.held}</div><div className="text-xs text-dim">lot halkta</div></div>
-          <div className="rounded-xl bg-pitch py-2"><div className="font-semibold num">{stock.my_shares}</div><div className="text-xs text-dim">lot sende</div></div>
-          <div className="rounded-xl bg-pitch py-2"><div className="font-semibold num">{stock.my_shares ? coin(Math.round(stock.my_cost)) : '—'}</div><div className="text-xs text-dim">maliyetin</div></div>
-        </div>
+
         {stock.halted ? (
           <p className="rounded-xl bg-brass/15 px-4 py-3 text-sm text-brass">Oyuncu maçta. Hisse maç onaylanınca yeniden işleme açılır.</p>
         ) : (
-          <>
+          <div className="space-y-3 rounded-xl bg-pitch p-3">
+            <div className="grid grid-cols-2 gap-1 rounded-lg bg-felt p-1">
+              {(['buy', 'sell'] as const).map((k) => (
+                <button key={k} disabled={k === 'sell' && stock.my_shares === 0} onClick={() => setSide(k)}
+                  className={cn('h-9 rounded-md text-sm font-bold disabled:opacity-40', side === k ? (k === 'buy' ? 'bg-[#26a69a] text-white' : 'bg-[#ef5350] text-white') : 'text-dim')}>
+                  {k === 'buy' ? 'Al' : 'Sat'}
+                </button>
+              ))}
+            </div>
             <div className="flex items-center gap-2">
-              <input inputMode="numeric" className={cn(inputCls, 'w-24 text-center')} value={lots} onChange={(e) => setLots(e.target.value.replace(/\D/g, '').slice(0, 3))} aria-label="Lot" />
-              <span className="text-sm text-dim">lot</span>
-              <div className="ml-auto flex gap-1">
-                {[1, 10, 50].map((x) => (
-                  <button key={x} onClick={() => setLots(String(x))} className="rounded-md bg-felt-2 px-2.5 py-1 text-xs font-semibold text-chrome">{x}</button>
-                ))}
-              </div>
+              <button onClick={() => step(-1)} className="size-11 rounded-lg bg-felt text-xl text-chrome" aria-label="Azalt">−</button>
+              <input inputMode="numeric" enterKeyHint="done" className={cn(inputCls, 'h-11 flex-1 text-center text-lg font-semibold')} value={lots}
+                onChange={(e) => setLots(e.target.value.replace(/\D/g, '').slice(0, 4))} aria-label="Lot" />
+              <button onClick={() => step(1)} className="size-11 rounded-lg bg-felt text-xl text-chrome" aria-label="Artır">+</button>
             </div>
-            <div className="grid grid-cols-2 gap-2">
-              <Button variant="brass" busy={busy} disabled={!quote?.buy || n < 1 || me.balance < (quote?.buy ?? Infinity)} onClick={() => trade('buy')}>
-                Al {quote?.buy ? `· ${coin(quote.buy)}` : ''}
-              </Button>
-              <Button variant="ghost" busy={busy} disabled={!quote?.sell || n < 1 || n > stock.my_shares} onClick={() => trade('sell')}>
-                Sat {quote?.sell && n <= stock.my_shares ? `· ${coin(quote.sell)}` : ''}
-              </Button>
+            <div className="flex gap-1">
+              {(side === 'sell' ? [0.25, 0.5, 1] : [1, 10, 50]).map((x) => (
+                <button key={x} onClick={() => setLots(String(side === 'sell' ? Math.max(1, Math.floor(stock.my_shares * x)) : x))}
+                  className="flex-1 rounded-md bg-felt py-1.5 text-xs font-semibold text-chrome">
+                  {side === 'sell' ? (x === 1 ? 'Tümü' : `%${x * 100}`) : `${x} lot`}
+                </button>
+              ))}
             </div>
-          </>
+            <div className="space-y-1 text-sm num">
+              <div className="flex justify-between text-dim"><span>Ort. işlem fiyatı</span><span>{total != null && n > 0 ? money(total / n) : '—'}</span></div>
+              <div className="flex justify-between text-dim"><span>Komisyon (%1)</span><span>dahil</span></div>
+              {sellPl !== null && (
+                <div className="flex justify-between text-dim"><span>Tahmini K/Z</span><span className={tone(sellPl)}>{signed(sellPl)}</span></div>
+              )}
+              <div className="flex justify-between font-semibold"><span>{side === 'buy' ? 'Toplam ödeme' : 'Eline geçecek'}</span><span>{total != null ? money(total) : '—'}</span></div>
+            </div>
+            {tooMany && <p className="text-xs text-loss">{side === 'buy' ? `En fazla ${Math.max(maxBuy, 0)} lot alabilirsin.` : `Elinde ${stock.my_shares} lot var.`}</p>}
+            {cantPay && <p className="text-xs text-loss">Bakiyen yetmiyor ({money(me.balance)}).</p>}
+            <Button className={cn('w-full', side === 'buy' ? '!bg-[#26a69a] !text-white' : '!bg-[#ef5350] !text-white')} busy={busy}
+              disabled={total == null || n < 1 || tooMany || cantPay} onClick={trade}>
+              {n} lot {side === 'buy' ? 'al' : 'sat'}
+            </Button>
+          </div>
         )}
       </div>
     </Sheet>
@@ -408,10 +488,9 @@ function FxView() {
   const [raw, setRaw] = useState('10');
   const amount = Math.round((Number(raw.replace(',', '.')) || 0) * 100) / 100;
   const { data: q, load } = useLoad(() => rpc<FxQuote>('fx_quote', { p_usd: Math.max(amount, 0.01) }), [amount]);
-  const { data: candles, load: loadC } = useLoad(async () => {
-    const { data } = await supabase.from('fx_rates').select('rate,created_at').order('created_at', { ascending: false }).limit(2000);
-    return bucketize(((data ?? []) as { rate: number; created_at: string }[]).reverse());
-  });
+  const { data: candles, load: loadC } = useLoad(async () =>
+    (await rpc<Candle[]>('fx_candles_daily', { p_days: 365 })).map((x) => ({ t: String(x.t).slice(0, 10), o: Number(x.o), h: Number(x.h), l: Number(x.l), c: Number(x.c), volume: Number(x.volume) })),
+  );
   const [busy, setBusy] = useState(false);
   const act = async (side: 'buy' | 'sell') => {
     if (!q) return;
@@ -442,7 +521,7 @@ function FxView() {
         <div className="font-display text-3xl font-bold num">{q ? coin(Number(q.kur)) : '…'} <span className="text-base font-normal text-dim">coin</span></div>
         <div className="text-sm text-chrome">Elindeki: <b className="text-chalk num">{usd(me.usd)}</b> · <span className="num">{coin(me.balance)}</span> coin</div>
       </Card>
-      <div className="h-52 overflow-hidden rounded-xl bg-felt">{candles && candles.length > 0 ? <CandleChart data={candles} /> : <Empty title="Henüz işlem yok" />}</div>
+      <div className="h-72 overflow-hidden rounded-xl bg-[#0b2019]">{candles ? <CandleChart data={candles} volumeUnit="$" /> : null}</div>
       <Card className="space-y-3">
         <div className="flex items-center gap-2">
           <span className="text-lg font-semibold text-dim">$</span>
@@ -472,24 +551,6 @@ function FxView() {
       )}
     </div>
   );
-}
-
-/** Kur işlemlerini saatlik mumlara çevir */
-function bucketize(rows: { rate: number; created_at: string }[]): Candle[] {
-  const out: Candle[] = [];
-  for (const r of rows) {
-    const d = new Date(r.created_at);
-    d.setMinutes(0, 0, 0);
-    const t = d.toISOString();
-    const v = Number(r.rate);
-    const last = out[out.length - 1];
-    if (last && last.t === t) {
-      last.h = Math.max(last.h, v);
-      last.l = Math.min(last.l, v);
-      last.c = v;
-    } else out.push({ t, o: last ? last.c : v, h: Math.max(v, last?.c ?? v), l: Math.min(v, last?.c ?? v), c: v, matches: 0 });
-  }
-  return out;
 }
 
 // ---------------- Görevler ----------------
