@@ -2,10 +2,11 @@
 //  - vapid:   web/iPhone aboneliği için sunucunun açık anahtarı
 //  - test:    çağıran kişiye deneme bildirimi
 //  - settled: admin maçı onaylayınca herkese sonuç bildirimi (bir kez)
+//  - stock_moves / transfer / offer: hisse hareketi, gelen para, tapu teklifi bildirimleri (her biri bir kez)
 //  - economy_week: pazartesi haftalık işlemlerden sonra herkese kişisel ekonomi bülteni (bir kez; herhangi bir kullanıcı tetikleyebilir)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { cors, HttpError, isUuid, json } from '../_shared/http.ts';
-import { getVapid, notifySettled, notifyWeekBulletin, sendToUsers } from '../_shared/notify.ts';
+import { getVapid, notifyOffer, notifySettled, notifyStockMoves, notifyTransfers, notifyWeekBulletin, sendToUsers } from '../_shared/notify.ts';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -35,6 +36,12 @@ Deno.serve(async (req) => {
       return json(await notifySettled(svc, body.match_id));
     }
     if (body.action === 'economy_week') return json(await notifyWeekBulletin(svc));
+    if (body.action === 'stock_moves') return json(await notifyStockMoves(svc));
+    if (body.action === 'transfer') return json(await notifyTransfers(svc, u.user.id));
+    if (body.action === 'offer') {
+      if (!isUuid(body.offer_id)) throw new HttpError(400, 'Geçersiz teklif');
+      return json(await notifyOffer(svc, u.user.id, body.offer_id));
+    }
     throw new HttpError(400, 'Bilinmeyen işlem');
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;

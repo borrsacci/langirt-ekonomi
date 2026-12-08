@@ -3,21 +3,23 @@ import { Share2 } from 'lucide-react';
 import { useMemo, useRef, useState } from 'react';
 import { roleImpact } from '../../supabase/functions/_shared/model.ts';
 import { HALF_MS } from '../../supabase/functions/_shared/types.ts';
-import { minutes, pct } from '../lib/format';
+import { pct } from '../lib/format';
 import { shareImage } from '../lib/native';
-import { type PlayerStat, computeStats, concededPerHalf, goalsPerHalfF, modelOf, topOf, winRate } from '../lib/stats';
+import { type PlayerStat, computeStats, modelOf, winRate } from '../lib/stats';
 import { useStore, usePlayerName } from '../lib/store';
 import type { HistoryMatch } from '../lib/types';
-import { Button, Card, Empty, Section, Segmented, Sheet, cn, toast } from '../ui/kit';
+import { Button, Card, Empty, Section, Segmented, cn, toast } from '../ui/kit';
 import { MatchDetail } from './MatchDetail';
+import { CareerSheet, HeadToHead } from './Career';
 import { MatchSummaryLine } from '../ui/match';
 
-type View = 'players' | 'power' | 'pairs' | 'records' | 'matches';
+type View = 'players' | 'h2h' | 'power' | 'pairs' | 'records' | 'matches';
 const dec = (x: number | null, d = 1) => (x === null ? '—' : x.toFixed(d).replace('.', ','));
 
 export function StatsScreen() {
   const history = useStore((s) => s.history);
   const [view, setView] = useState<View>('players');
+  const [h2hFrom, setH2hFrom] = useState<string | null>(null);
   const stats = useMemo(() => computeStats(history), [history]);
 
   return (
@@ -30,13 +32,14 @@ export function StatsScreen() {
       <Segmented
         value={view}
         onChange={setView}
-        items={[['players', 'Oyuncular'], ['power', 'Güç'], ['pairs', 'İkililer'], ['records', 'Enler'], ['matches', 'Maçlar']]}
+        items={[['players', 'Oyuncular'], ['h2h', 'Kafa kafaya'], ['power', 'Güç'], ['pairs', 'İkililer'], ['records', 'Enler'], ['matches', 'Maçlar']]}
       />
       {stats.totalMatches === 0 ? (
         <Empty title="Henüz onaylı maç yok">İlk maç oynanıp admin onaylayınca istatistikler burada görünür.</Empty>
       ) : (
         <>
-          {view === 'players' && <PlayersView stats={stats.players} />}
+          {view === 'players' && <PlayersView stats={stats.players} onCompare={(id) => { setH2hFrom(id); setView('h2h'); }} />}
+          {view === 'h2h' && <HeadToHead initial={h2hFrom} />}
           {view === 'power' && <PowerView history={history} stats={stats.players} />}
           {view === 'pairs' && <PairsView pairs={stats.pairs} />}
           {view === 'records' && <RecordsView stats={stats} />}
@@ -66,7 +69,7 @@ function Form({ form }: { form: PlayerStat['form'] }) {
   );
 }
 
-function PlayersView({ stats }: { stats: Record<string, PlayerStat> }) {
+function PlayersView({ stats, onCompare }: { stats: Record<string, PlayerStat>; onCompare: (id: string) => void }) {
   const name = usePlayerName();
   const [sort, setSort] = useState<'win' | 'goals' | 'played'>('win');
   const [sel, setSel] = useState<string | null>(null);
@@ -80,7 +83,7 @@ function PlayersView({ stats }: { stats: Record<string, PlayerStat> }) {
   const share = async () => {
     if (!ref.current) return;
     try {
-      const canvas = await html2canvas(ref.current, { backgroundColor: '#0a2a21', scale: 2 });
+      const canvas = await html2canvas(ref.current, { backgroundColor: getComputedStyle(document.body).backgroundColor, scale: 2 });
       const blob = await new Promise<Blob | null>((r) => canvas.toBlob(r, 'image/png'));
       if (!blob) throw new Error();
       await shareImage(blob, 'langirt-ekonomi.png', 'Langırt Ekonomi');
@@ -115,65 +118,8 @@ function PlayersView({ stats }: { stats: Record<string, PlayerStat> }) {
           </button>
         ))}
       </div>
-      <PlayerSheet stat={sel ? stats[sel] : null} onClose={() => setSel(null)} />
+      <CareerSheet stat={sel ? stats[sel] : null} onClose={() => setSel(null)} onCompare={(id) => { setSel(null); onCompare(id); }} />
     </>
-  );
-}
-
-function PlayerSheet({ stat, onClose }: { stat: PlayerStat | null; onClose: () => void }) {
-  const name = usePlayerName();
-  const history = useStore((s) => s.history);
-  const model = useMemo(() => modelOf(history), [history]);
-  const s = stat;
-  const victim = s ? topOf(s.scoredAgainst) : null;
-  const nemesis = s ? topOf(s.concededFrom) : null;
-  const imp = s ? roleImpact(model, s.id) : null;
-  return (
-    <Sheet open={!!s} onClose={onClose} title={s ? name(s.id) : ''}>
-      {s && imp && (
-        <div className="space-y-5">
-          <div className="grid grid-cols-3 gap-2 text-center">
-            <Mini label="Maç" value={String(s.played)} />
-            <Mini label="Kazanma" value={pct(winRate(s))} />
-            <Mini label="Gol" value={String(s.goals)} />
-          </div>
-          <Block title="Forvetken" rows={[
-            ['Oynadığı süre', minutes(s.msF)],
-            ['Attığı gol', String(s.goalsF)],
-            ['Yarı başına gol', dec(goalsPerHalfF(s), 2)],
-            ['Güç', s.msF ? (imp.F > 0 ? '+' : '') + dec(imp.F, 2) : '—'],
-            ['En çok gol attığı kaleci', victim ? `${name(victim[0])} (${victim[1]})` : '—'],
-          ]} />
-          <Block title="Kaleciyken" rows={[
-            ['Oynadığı süre', minutes(s.msK)],
-            ['Attığı gol', String(s.goalsK)],
-            ['Yediği gol', String(s.conceded)],
-            ['Yarı başına yediği', dec(concededPerHalf(s), 2)],
-            ['Güç', s.msK ? (imp.K > 0 ? '+' : '') + dec(imp.K, 2) : '—'],
-            ['En çok gol yediği oyuncu', nemesis ? `${name(nemesis[0])} (${nemesis[1]})` : '—'],
-          ]} />
-          <p className="text-xs leading-relaxed text-dim">
-            Güç: ortalama bir takım arkadaşı ve ortalama rakiplerle, 3 dakikalık bir yarıda takımına kazandırdığı beklenen gol farkı. Oranlar da bu modelle hesaplanır.
-          </p>
-        </div>
-      )}
-    </Sheet>
-  );
-}
-
-function Block({ title, rows }: { title: string; rows: [string, string][] }) {
-  return (
-    <div>
-      <div className="mb-1.5 font-display text-lg font-bold">{title}</div>
-      <div className="divide-y divide-line/50 rounded-2xl bg-pitch px-4">
-        {rows.map(([k, v]) => (
-          <div key={k} className="flex justify-between py-2.5 text-[15px]">
-            <span className="text-chrome">{k}</span>
-            <span className="font-semibold num">{v}</span>
-          </div>
-        ))}
-      </div>
-    </div>
   );
 }
 

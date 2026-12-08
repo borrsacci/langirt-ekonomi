@@ -403,7 +403,7 @@ function StockSheet({ stock, onClose, onDone }: { stock: Stock | null; onClose: 
           <ChangePill x={stock.change_1d} />
         </div>
 
-        <div className="h-72 overflow-hidden rounded-xl bg-[#0b2019]">
+        <div className="h-72 overflow-hidden rounded-xl bg-pitch">
           {candles ? <CandleChart data={candles} /> : <div className="grid h-full place-items-center text-sm text-dim">Yükleniyor</div>}
         </div>
 
@@ -525,7 +525,7 @@ function FxView() {
         <div className="font-display text-3xl font-bold num">{q ? coin(Number(q.kur)) : '…'} <span className="text-base font-normal text-dim">coin</span></div>
         <div className="text-sm text-chrome">Elindeki: <b className="text-chalk num">{usd(me.usd)}</b> · <span className="num">{coin(me.balance)}</span> coin</div>
       </Card>
-      <div className="h-72 overflow-hidden rounded-xl bg-[#0b2019]">{candles ? <CandleChart data={candles} volumeUnit="$" /> : null}</div>
+      <div className="h-72 overflow-hidden rounded-xl bg-pitch">{candles ? <CandleChart data={candles} volumeUnit="$" /> : null}</div>
       <Card className="space-y-3">
         <div className="flex items-center gap-2">
           <span className="text-lg font-semibold text-dim">$</span>

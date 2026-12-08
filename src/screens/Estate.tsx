@@ -3,7 +3,7 @@ import { useState } from 'react';
 import {
   GROUP_COMPLETE_BONUS, LEVEL_NAMES, MAX_PROPERTIES, MAX_SPONSORS, SPONSOR_DRAW, SPONSOR_PRICE, SPONSOR_WIN, rent, sellValue, upgradeCost,
 } from '../../supabase/functions/_shared/estate.ts';
-import { rpc } from '../lib/api';
+import { invoke, rpc } from '../lib/api';
 import { coin, usd } from '../lib/format';
 import { thump } from '../lib/native';
 import { useStore } from '../lib/store';
@@ -414,7 +414,8 @@ function DeedForm({ p, offer, onDone }: { p: Property; offer?: PropertyOffer; on
               variant="brass"
               disabled={!ok}
               onClick={async () => {
-                await rpc('offer_property', { p_property: p.id, p_buyer: buyer || null, p_price: Math.round(price * 100) / 100 });
+                const offerId = await rpc<string>('offer_property', { p_property: p.id, p_buyer: buyer || null, p_price: Math.round(price * 100) / 100 });
+                if (buyer) invoke('notify', { action: 'offer', offer_id: offerId }).catch(() => null); // alıcıya bildirim
                 setRaw('');
                 await onDone(`${p.name} ${buyer ? nameOf(buyer) + ' adlı kişiye' : 'herkese'} satışa çıktı`);
               }}

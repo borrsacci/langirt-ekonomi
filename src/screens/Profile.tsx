@@ -6,7 +6,9 @@ import { onBack } from '../lib/native';
 import { useStore } from '../lib/store';
 import { supabase } from '../lib/supabase';
 import type { Transaction } from '../lib/types';
-import { Button, Card, Coin, Section, cn, confirm } from '../ui/kit';
+import { Button, Card, Coin, Section, cn, confirm, toast } from '../ui/kit';
+import { errText, rpc } from '../lib/api';
+import { PERSON_COLORS, personColor, useTheme } from '../lib/theme';
 import { AdminScreen } from './Admin';
 import { NotificationsCard } from '../ui/notifications';
 import { unregisterThisDevice } from '../lib/push';
@@ -112,6 +114,8 @@ export function ProfileScreen() {
         </button>
       )}
 
+      <AppearanceCard />
+
       <NotificationsCard />
 
       <Section title="Hesap hareketleri">
@@ -171,5 +175,45 @@ function OtaLine() {
         <button onClick={() => checkOta(true)} className="font-semibold text-chrome">Kontrol et</button>
       ) : null}
     </div>
+  );
+}
+
+/** Görünüm: tema ve kişi rengi */
+function AppearanceCard() {
+  const me = useStore((s) => s.me)!;
+  const refresh = useStore((s) => s.refresh);
+  const mode = useTheme((s) => s.mode);
+  const setMode = useTheme((s) => s.set);
+  const mine = personColor(me.id, me.color);
+  return (
+    <Card className="space-y-3">
+      <div className="font-semibold">Görünüm</div>
+      <div className="grid grid-cols-3 gap-1 rounded-lg bg-pitch p-1">
+        {([['dark', 'Koyu'], ['light', 'Aydınlık'], ['system', 'Telefona göre']] as const).map(([k, l]) => (
+          <button key={k} onClick={() => setMode(k)} className={cn('h-9 rounded-md text-sm font-semibold', mode === k ? 'bg-felt-2 text-chalk' : 'text-dim')}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="text-sm text-chrome">Rengin: listelerde ve grafiklerde seni bu renkle görürler.</div>
+      <div className="flex flex-wrap gap-2">
+        {PERSON_COLORS.map((c) => (
+          <button
+            key={c}
+            aria-label={`Renk ${c}`}
+            onClick={async () => {
+              try {
+                await rpc('set_my_color', { p_color: c });
+                await refresh('me', 'profiles');
+              } catch (e) {
+                toast(errText(e), 'error');
+              }
+            }}
+            className={cn('size-9 rounded-full ring-offset-2 ring-offset-felt transition', mine === c ? 'ring-2 ring-chalk' : '')}
+            style={{ background: c }}
+          />
+        ))}
+      </div>
+    </Card>
   );
 }

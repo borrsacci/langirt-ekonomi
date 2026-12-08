@@ -10,8 +10,11 @@ export const isNative = Capacitor.isNativePlatform();
 export async function initNative() {
   if (!isNative) return;
   try {
-    await StatusBar.setStyle({ style: Style.Dark });
-    await StatusBar.setBackgroundColor({ color: '#0A2A21' });
+    // tema (koyu/aydınlık) durum çubuğunu ayrıca ayarlar; burada sadece varsayılan
+    if (document.documentElement.dataset.theme !== 'light') {
+      await StatusBar.setStyle({ style: Style.Dark });
+      await StatusBar.setBackgroundColor({ color: '#0A2A21' });
+    }
   } catch {
     /* bazı cihazlarda desteklenmez */
   }

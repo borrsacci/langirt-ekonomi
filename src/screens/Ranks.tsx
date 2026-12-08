@@ -1,4 +1,5 @@
 import { FixBadge } from '../ui/votes';
+import { Avatar, useColorOf } from '../ui/person';
 import { useState } from 'react';
 import { START_BALANCE } from '../../supabase/functions/_shared/types.ts';
 import { coin, odds, pct, signed } from '../lib/format';
@@ -28,6 +29,7 @@ export function RanksScreen() {
   const me = useStore((s) => s.me)!;
   const [k, setK] = useState<K>('balance');
   const [sel, setSel] = useState<string | null>(null);
+  const colorOf = useColorOf();
   const d = defs[k];
   const ranked = rows
     .map((r) => ({ r, v: d.value(r) }))
@@ -49,6 +51,7 @@ export function RanksScreen() {
               className={cn('flex items-center gap-3 rounded-xl px-4 py-3 active:bg-felt-2', r.user_id === me.id ? 'bg-felt-2 ring-1 ring-brass/40' : 'bg-felt')}
             >
               <span className={cn('w-7 font-display text-2xl font-bold num', i === 0 ? 'text-brass' : 'text-dim')}>{i + 1}</span>
+              <Avatar name={r.display_name} color={colorOf({ userId: r.user_id })} size={30} />
               <div className="min-w-0 flex-1">
                 <div className="flex items-center gap-1.5 truncate font-semibold">
                   {r.display_name}

@@ -1213,6 +1213,28 @@ d('veritabanı kuralları', () => {
     await as(A, 'select admin_rename_user($1, $2)', [U3, u.display_name]);
   });
 
+  it('profil rengi ve bildirim tercihleri; sunucu bildirim kaydı ve hisse hareketleri', async () => {
+    await as(U3, 'select set_my_color($1)', ['#e0457b']);
+    expect((await one('select color from profiles where id=$1', [U3])).color).toBe('#e0457b');
+    await expectErr(as(U3, 'select set_my_color($1)', ['kırmızı']), /Geçersiz renk/);
+    await as(U3, 'select set_my_color(null)');
+    await as(U3, 'select set_push_pref($1, false)', ['stock_move']);
+    await as(U3, 'select set_push_pref($1, true)', ['stock_move']);
+    await as(U3, 'select set_push_pref($1, false)', ['bulletin']);
+    expect(await as(U3, 'select key, enabled from push_prefs order by key')).toEqual([{ key: 'bulletin', enabled: false }, { key: 'stock_move', enabled: true }]);
+    expect(await as(U2, 'select * from push_prefs')).toEqual([]); // başkasınınkini göremez
+    await expectErr(as(U3, 'select set_push_pref($1, false)', ['spam']), /check constraint/);
+    await expectErr(as(U3, 'select svc_push_claim($1)', ['x']), /permission denied/);
+    expect((await as('service', 'select svc_push_claim($1) c', ['offer:1']))[0].c).toBe(true);
+    expect((await as('service', 'select svc_push_claim($1) c', ['offer:1']))[0].c).toBe(false);
+    // dünkü kapanış: IDDA şimdikinin yarısıymış gibi → bugün +%100
+    await admin.query(`insert into stock_prices (stock_id, price, kind, created_at) select 'IDDA', private.stock_price(fundamental, held) / 2, 'news', now() - interval '2 days' from stocks where id='IDDA'`);
+    const moves = await as('service', 'select * from svc_stock_moves(0.5)');
+    expect(moves.find((m: any) => m.user_id === U3 && m.stock === 'İddaa A.Ş.').change).toBe('1.0000');
+    expect(moves.some((m: any) => m.user_id === U3)).toBe(true);
+    expect((await as(U3, 'select economy_tick() r'))[0].r).toHaveProperty('new_day');
+  });
+
   it('piyasa akışı: herkesin borsa, döviz, banka, emlak işlemleri', async () => {
     const feed = await as(U2, 'select * from market_feed(null, null, null, 200)');
     const kinds = new Set(feed.map((r: any) => r.kind));

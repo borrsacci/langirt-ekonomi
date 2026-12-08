@@ -1,8 +1,9 @@
 import { AlertTriangle, ArrowDownToLine, ArrowUpFromLine, Landmark, Send } from 'lucide-react';
+import { Avatar, useColorOf } from '../ui/person';
 import { useMemo, useState } from 'react';
 import { installment, MIN_LOAN, MISS_LIMIT, pctText, TERMS, totalRepay } from '../../supabase/functions/_shared/bank.ts';
-import { rpc } from '../lib/api';
-import { coin, when } from '../lib/format';
+import { invoke, rpc } from '../lib/api';
+import { coin, usd, when } from '../lib/format';
 import { thump } from '../lib/native';
 import { useStore } from '../lib/store';
 import type { BankEvent } from '../lib/types';
@@ -324,13 +325,25 @@ function TransferCard({ onDone }: { onDone: (m: string) => Promise<void> }) {
   const [raw, setRaw] = useState('');
   const [note, setNote] = useState('');
   const [pick, setPick] = useState(false);
+  const [cur, setCur] = useState<'coin' | 'usd'>('coin');
+  const colorOf = useColorOf();
   const amt = parse(raw);
   const target = people.find((p) => p.id === to);
+  const have = cur === 'coin' ? me.balance : me.usd;
+  const label = (n: number) => (cur === 'coin' ? `${coin(n)} coin` : usd(n));
   if (!people.length) return null;
   return (
     <Section title="Para gönder">
       <Card className="space-y-3">
-        <button onClick={() => setPick(true)} className={cn(inputCls, 'flex items-center text-left', !target && 'text-dim')}>
+        <div className="grid grid-cols-2 gap-1 rounded-lg bg-pitch p-1">
+          {(['coin', 'usd'] as const).map((c) => (
+            <button key={c} onClick={() => setCur(c)} className={cn('h-8 rounded-md text-sm font-semibold', cur === c ? 'bg-felt-2 text-chalk' : 'text-dim')}>
+              {c === 'coin' ? 'Coin' : 'Dolar'}
+            </button>
+          ))}
+        </div>
+        <button onClick={() => setPick(true)} className={cn(inputCls, 'flex items-center gap-2 text-left', !target && 'text-dim')}>
+          {target && <Avatar name={target.display_name} color={colorOf({ userId: target.id })} size={24} />}
           {target ? target.display_name : 'Kime?'}
         </button>
         <div className="grid grid-cols-[1fr_1.4fr] gap-2">
@@ -340,13 +353,15 @@ function TransferCard({ onDone }: { onDone: (m: string) => Promise<void> }) {
         <Button
           variant="brass"
           className="w-full"
-          disabled={!target || !(amt >= 1) || amt > me.balance}
+          disabled={!target || !(amt >= (cur === 'coin' ? 1 : 0.01)) || amt > have}
           onClick={async () => {
-            if (!(await confirm(`${target!.display_name} adlı kişiye ${coin(amt)} coin gönderilsin mi?`, 'Gönderilen coin geri alınamaz.', 'Gönder'))) return;
-            await rpc('transfer_coins', { p_to: target!.id, p_amount: amt, p_note: note || null });
+            if (!(await confirm(`${target!.display_name} adlı kişiye ${label(amt)} gönderilsin mi?`, 'Gönderilen para geri alınamaz.', 'Gönder'))) return;
+            if (cur === 'coin') await rpc('transfer_coins', { p_to: target!.id, p_amount: amt, p_note: note || null });
+            else await rpc('transfer_usd', { p_to: target!.id, p_amount: amt, p_note: note || null });
+            invoke('notify', { action: 'transfer' }).catch(() => null); // alıcıya bildirim
             setRaw('');
             setNote('');
-            await onDone(`${target!.display_name} adlı kişiye ${coin(amt)} coin gönderildi`);
+            await onDone(`${target!.display_name} adlı kişiye ${label(amt)} gönderildi`);
           }}
         >
           <Send size={17} /> Gönder
@@ -364,7 +379,7 @@ function TransferCard({ onDone }: { onDone: (m: string) => Promise<void> }) {
               }}
               className={cn('flex w-full items-center gap-3 rounded-xl px-4 py-3 text-left', to === p.id ? 'bg-felt-2' : 'bg-pitch active:bg-felt-2')}
             >
-              <span className="flex size-8 items-center justify-center rounded-full bg-felt font-display font-bold">{p.display_name.slice(0, 1).toLocaleUpperCase('tr')}</span>
+              <Avatar name={p.display_name} color={colorOf({ userId: p.id })} size={32} />
               <span className="font-semibold">{p.display_name}</span>
             </button>
           ))}

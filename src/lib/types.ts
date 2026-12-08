@@ -55,6 +55,7 @@ export interface Profile {
   balance: number;
   usd: number;
   player_id: string | null;
+  color?: string | null;
   created_at: string;
 }
 

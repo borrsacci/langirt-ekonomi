@@ -103,3 +103,22 @@ textarea {
 .tv-chart tr:last-child > td {
   touch-action: none;
 }
+
+/* Aydınlık tema: aynı isimli renkler açık zemine göre (yazılar koyu, pirinç daha koyu) */
+html[data-theme='light'] {
+  --color-pitch: #eef3ef;
+  --color-felt: #ffffff;
+  --color-felt-2: #e3ebe5;
+  --color-line: #c9d8cf;
+  --color-chalk: #10261d;
+  --color-chrome: #3f5a4f;
+  --color-dim: #6a8077;
+  --color-brass: #a8740c;
+  --color-brass-deep: #84590a;
+  --color-win: #15924a;
+  --color-loss: #d1343a;
+  color-scheme: light;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+}

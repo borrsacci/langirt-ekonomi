@@ -40,7 +40,7 @@ export interface PushMessage {
   title: string;
   body: string;
   /** uygulamada hangi sekme açılsın */
-  tab?: 'match' | 'coupons';
+  tab?: 'match' | 'coupons' | 'estate' | 'league';
 }
 
 export type SendResult = 'ok' | 'gone' | 'error';

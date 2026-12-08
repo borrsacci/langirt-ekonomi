@@ -14,6 +14,8 @@ import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
 import { coin, usd } from './lib/format';
 import { invoke, rpc } from './lib/api';
 import { useKeyboardOpen } from './lib/keyboard';
+import { personColor } from './lib/theme';
+import { Avatar } from './ui/person';
 import { checkUpdate, dismissUpdate, type UpdateInfo } from './lib/update';
 import { applyOta, useOta } from './lib/ota';
 
@@ -74,10 +76,11 @@ function Shell() {
     initPush();
     // günlük ekonomi kaydı ve pazartesi vergi/fon/faiz işlemleri (ilk açan tetikler, tek sefer çalışır)
     const tick = () =>
-      rpc<{ bulletin_pending?: boolean }>('economy_tick')
+      rpc<{ bulletin_pending?: boolean; new_day?: boolean }>('economy_tick')
         .then((r) => {
-          // pazartesi bülteni henüz gönderilmediyse gönder (sunucu tek sefer gönderir)
+          // pazartesi bülteni / günün hisse hareketleri: sunucu her birini tek sefer gönderir
           if (r?.bulletin_pending) invoke('notify', { action: 'economy_week' }).catch(() => null);
+          if (r?.new_day) invoke('notify', { action: 'stock_moves' }).catch(() => null);
         })
         .catch(() => null);
     tick();
@@ -144,9 +147,7 @@ function Shell() {
           >
             <Coin value={coin(me.balance)} className="text-brass" />
             <span className="text-sm font-semibold text-chrome num">{usd(me.usd ?? 0)}</span>
-            <span className="flex size-7 items-center justify-center rounded-full bg-pitch font-display text-sm font-bold text-chalk">
-              {me.display_name.slice(0, 1).toLocaleUpperCase('tr')}
-            </span>
+            <Avatar name={me.display_name} color={personColor(me.id, me.color)} size={28} />
             {adminBadge > 0 && (
               <span className="absolute -right-1 -top-1 min-w-[18px] rounded-full bg-brass px-1 text-center text-[11px] font-bold leading-[18px] text-pitch ring-2 ring-pitch">
                 {adminBadge}
