@@ -27,6 +27,11 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
   useEffect(() => {
     const el = ref.current;
     if (!el || data.length === 0) return;
+    // Grafikteki sürükleme alttan açılan pencereye ulaşmasın (pencere aşağı çekilince kapanıyor).
+    // React olayı geç kalır: pencerenin sürükleme dinleyicisi yerel olduğu için yerel dinleyiciyle durduruyoruz.
+    const stop = (e: Event) => e.stopPropagation();
+    el.addEventListener('pointerdown', stop);
+    el.addEventListener('touchstart', stop, { passive: true });
     const chart: IChartApi = createChart(el, {
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#8fa89e', fontSize: 11, attributionLogo: false },
@@ -46,7 +51,7 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
       // TradingView gibi: sağdaki fiyat eksenini yukarı/aşağı sürükleyince mumlar uzayıp kısalır,
       // alttaki tarih eksenini sürükleyince sıklaşır/seyrekleşir; iki parmakla yakınlaştırma; eksene çift dokununca sıfırlanır
       handleScale: { axisPressedMouseMove: { time: true, price: true }, pinch: true, mouseWheel: true, axisDoubleClickReset: { time: true, price: true } },
-      handleScroll: { horzTouchDrag: true, vertTouchDrag: false, pressedMouseMove: true, mouseWheel: false },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: true, pressedMouseMove: true, mouseWheel: false },
     });
     chartRef.current = chart;
     const candles = chart.addSeries(CandlestickSeries, {
@@ -74,6 +79,8 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
       setHover(bar && typeof p.time === 'string' ? (byTime.get(p.time) ?? null) : null);
     });
     return () => {
+      el.removeEventListener('pointerdown', stop);
+      el.removeEventListener('touchstart', stop);
       chartRef.current = null;
       chart.remove();
     };
@@ -105,7 +112,7 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
         OTO
       </button>
       {/* sürükleme grafiğe gitsin, alttan açılan pencereyi kapatmasın */}
-      <div ref={ref} className="h-full w-full" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} />
+      <div ref={ref} className="tv-chart h-full w-full" />
     </div>
   );
 }

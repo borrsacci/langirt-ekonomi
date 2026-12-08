@@ -97,3 +97,9 @@ textarea {
     transition-duration: 0.01ms !important;
   }
 }
+
+/* Grafik: fiyat ve tarih eksenlerinde dokunmatik sürükleme sayfayı kaydırmasın, ekseni ölçeklesin (TradingView gibi) */
+.tv-chart tr > td:last-child,
+.tv-chart tr:last-child > td {
+  touch-action: none;
+}
