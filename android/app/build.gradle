@@ -1,6 +1,7 @@
 apply plugin: 'com.android.application'
 
 // CI'dan -PversionCode=N ile gelir; yerelde 1
+// Bildirimler: CI, GOOGLE_SERVICES_JSON secret'ından google-services.json yazar (Firebase, com.langirt.ekonomi)
 def appVersionCode = (project.findProperty('versionCode') ?: '1').toString().toInteger()
 
 android {

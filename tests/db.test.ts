@@ -595,10 +595,12 @@ d('veritabanı kuralları', () => {
     const b4 = await bal(U4);
     await as('service', 'select svc_sports_results($1)', ['[]']);
     expect(await st(c3.coupon_id)).toEqual({ status: 'won', p: 13.88 }); // 7,5 × 1,85
-    expect(await bal(U4)).toBeCloseTo(b4 + 13.88, 2);
+    const net = 13.88 - Math.round((13.88 - 7.5) * 0.1 * 100) / 100; // %10 stopaj kârdan
+    expect(await bal(U4)).toBeCloseTo(b4 + net, 2);
+    expect((await one(`select amount::float a from transactions where user_id=$1 and kind='tax' order by id desc limit 1`, [U4])).a).toBeCloseTo(-0.64, 2);
     // ikinci çalıştırma çift ödeme yapmaz
     await as('service', 'select svc_sports_results($1)', ['[]']);
-    expect(await bal(U4)).toBeCloseTo(b4 + 13.88, 2);
+    expect(await bal(U4)).toBeCloseTo(b4 + net, 2);
 
     // tamamı ertelenen kupon iade edilir
     await as('service', 'select svc_sports_upsert($1)', [JSON.stringify([ev('e4', 2, 'Milan', 'Inter', [2.5, 3.2, 2.8, 1.8, 2])])]);
