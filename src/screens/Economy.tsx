@@ -10,9 +10,9 @@ import { CandleChart, type Candle } from '../ui/candles';
 import { BankScreen } from './Bank';
 import { EstateScreen } from './Estate';
 
-type View = 'summary' | 'stocks' | 'fx' | 'estate' | 'bank' | 'quests';
+type View = 'summary' | 'feed' | 'stocks' | 'fx' | 'estate' | 'bank' | 'quests';
 const VIEWS: [View, string][] = [
-  ['summary', 'Özet'], ['stocks', 'Borsa'], ['fx', 'Döviz'], ['estate', 'Emlak'], ['bank', 'Banka'], ['quests', 'Görevler'],
+  ['summary', 'Özet'], ['feed', 'Akış'], ['stocks', 'Borsa'], ['fx', 'Döviz'], ['estate', 'Emlak'], ['bank', 'Banka'], ['quests', 'Görevler'],
 ];
 
 const pctTxt = (x: number, d = 1) => `%${(x * 100).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
@@ -53,6 +53,7 @@ export function EconomyScreen() {
         ))}
       </div>
       {v === 'summary' && <SummaryView go={setV} />}
+      {v === 'feed' && <FeedView />}
       {v === 'stocks' && <StocksView />}
       {v === 'fx' && <FxView />}
       {v === 'estate' && <EstateScreen />}
@@ -544,3 +545,138 @@ function QuestsView() {
   );
 }
 
+
+// ---------------- Piyasa akışı ----------------
+type FeedRow = {
+  at: string; user_id: string; name: string; kind: 'stock' | 'fx' | 'bank' | 'estate'; action: string; subject: string | null;
+  qty: number | null; price: number | null; amount: number; unit: 'coin' | 'usd'; note: string | null;
+};
+type Position = { user_id: string; name: string; loan: number; deposit: number; usd: number; stocks: { name: string; shares: number }[] };
+const KINDS: [FeedRow['kind'] | 'all', string][] = [['all', 'Tümü'], ['stock', 'Borsa'], ['fx', 'Döviz'], ['bank', 'Banka'], ['estate', 'Emlak']];
+
+function feedText(r: FeedRow): { title: string; sub: string } {
+  const n = (x: number | null) => Number(x ?? 0);
+  switch (r.kind) {
+    case 'stock':
+      return { title: `${r.subject}: ${n(r.qty)} lot ${r.action === 'buy' ? 'aldı' : 'sattı'}`, sub: `lot başı ${coin(n(r.price))}` };
+    case 'fx':
+      return { title: `${usd(n(r.qty))} ${r.action === 'buy' ? 'aldı' : 'sattı'}`, sub: `kur ${coin(n(r.price))}` };
+    case 'bank': {
+      const t: Record<string, string> = { loan: 'Kredi çekti', seize: 'Banka el koydu', closed: 'Kredisini kapattı', deposit: 'Mevduata yatırdı', withdraw: 'Mevduattan çekti' };
+      return { title: t[r.action] ?? r.action, sub: r.action === 'loan' || r.action === 'seize' ? (r.note ?? '') : '' };
+    }
+    case 'estate':
+      if (r.action === 'deed') return { title: `${r.subject} tapusunu aldı`, sub: `${r.note} sattı` };
+      return {
+        title: (r.note ?? 'Emlak')
+          .replace(/^Mülk alındı: (.+)$/, '$1 mülkünü aldı')
+          .replace(/^Mülk bankaya satıldı: (.+)$/, '$1 mülkünü bankaya sattı')
+          .replace(/^(.+) geliştirildi: (.+)$/, '$1 için $2 kurdu'),
+        sub: '',
+      };
+  }
+}
+
+function FeedView() {
+  const profiles = useStore((s) => s.profiles).filter((p) => p.status === 'active');
+  const [kind, setKind] = useState<FeedRow['kind'] | 'all'>('all');
+  const [who, setWho] = useState('');
+  const [rows, setRows] = useState<FeedRow[] | null>(null);
+  const [more, setMore] = useState(true);
+  const [err, setErr] = useState<string | null>(null);
+  const [showPos, setShowPos] = useState(false);
+  const fetchPage = useCallback(
+    async (before: string | null) =>
+      (await rpc<FeedRow[]>('market_feed', { p_kind: kind === 'all' ? null : kind, p_user: who || null, p_before: before, p_limit: 60 })).map((r) => ({
+        ...r, qty: r.qty === null ? null : Number(r.qty), price: r.price === null ? null : Number(r.price), amount: Number(r.amount),
+      })),
+    [kind, who],
+  );
+  useEffect(() => {
+    setRows(null);
+    fetchPage(null).then((r) => { setRows(r); setMore(r.length === 60); setErr(null); }).catch((e) => setErr(errText(e)));
+  }, [fetchPage]);
+  const { data: pos } = useLoad(async () => (await rpc<Position[]>('market_positions')).map((p) => ({ ...p, loan: Number(p.loan), deposit: Number(p.deposit), usd: Number(p.usd) })), [showPos]);
+
+  if (err) return <Empty title="Akış açılamadı">{err}</Empty>;
+  const day = (iso: string) => new Date(iso).toLocaleDateString('tr-TR', { weekday: 'long', day: 'numeric', month: 'long' });
+  let lastDay = '';
+  return (
+    <div className="space-y-4 pt-4">
+      <div className="flex gap-1.5 overflow-x-auto no-scrollbar">
+        {KINDS.map(([k, l]) => (
+          <button key={k} onClick={() => setKind(k)} className={cn('shrink-0 rounded-lg px-3 py-1.5 text-xs font-semibold', kind === k ? 'bg-felt-2 text-chalk' : 'text-dim')}>
+            {l}
+          </button>
+        ))}
+      </div>
+      <div className="flex gap-2">
+        <select className={cn(inputCls, 'h-10 flex-1 text-sm')} value={who} onChange={(e) => setWho(e.target.value)} aria-label="Kişi">
+          <option value="">Herkes</option>
+          {profiles.map((p) => <option key={p.id} value={p.id}>{p.display_name}</option>)}
+        </select>
+        <Button size="sm" variant={showPos ? 'brass' : 'ghost'} onClick={() => setShowPos(!showPos)}>Kimde ne var</Button>
+      </div>
+
+      {showPos && pos && (
+        <Card className="divide-y divide-line/50 py-1">
+          {pos.filter((p) => !who || p.user_id === who).map((p) => (
+            <div key={p.user_id} className="space-y-1 py-2.5 text-sm">
+              <div className="flex justify-between">
+                <span className="font-semibold">{p.name}</span>
+                <span className="text-chrome num">{usd(p.usd)}</span>
+              </div>
+              <div className="flex flex-wrap gap-x-3 text-xs text-dim num">
+                {p.loan > 0 && <span className="text-loss">Kredi borcu {coin(Math.round(p.loan))}</span>}
+                {p.deposit > 0 && <span>Mevduat {coin(Math.round(p.deposit))}</span>}
+                {p.stocks.map((s) => <span key={s.name}>{s.name} {s.shares} lot</span>)}
+                {p.loan <= 0 && p.deposit <= 0 && p.stocks.length === 0 && <span>Yatırımı yok</span>}
+              </div>
+            </div>
+          ))}
+        </Card>
+      )}
+
+      {!rows ? <Empty title="Yükleniyor" /> : rows.length === 0 ? <Empty title="Henüz işlem yok" /> : (
+        <div className="space-y-1.5">
+          {rows.map((r, i) => {
+            const d = day(r.at);
+            const head = d !== lastDay;
+            lastDay = d;
+            const t = feedText(r);
+            return (
+              <div key={i}>
+                {head && <div className="px-1 pb-1.5 pt-3 text-xs font-semibold text-dim first:pt-0">{d}</div>}
+                <div className="flex items-center gap-3 rounded-xl bg-felt px-4 py-2.5">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate text-sm"><b className="font-semibold">{r.name}</b> <span className="text-chrome">{t.title}</span></div>
+                    <div className="text-xs text-dim num">
+                      {new Date(r.at).toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit' })}{t.sub ? ` · ${t.sub}` : ''}
+                    </div>
+                  </div>
+                  <div className={cn('shrink-0 text-right text-sm font-semibold num', r.amount >= 0 ? 'text-win' : 'text-chrome')}>
+                    {r.amount >= 0 ? '+' : '−'}{r.unit === 'usd' ? usd(Math.abs(r.amount)) : coin(Math.abs(Math.round(r.amount * 100) / 100))}
+                  </div>
+                </div>
+              </div>
+            );
+          })}
+          {more && (
+            <Button
+              variant="ghost"
+              className="w-full"
+              onClick={async () => {
+                const next = await fetchPage(rows[rows.length - 1].at);
+                setRows([...rows, ...next]);
+                setMore(next.length === 60);
+              }}
+            >
+              Daha eski
+            </Button>
+          )}
+        </div>
+      )}
+      <p className="px-1 text-xs leading-relaxed text-dim">Herkesin borsa, döviz, banka ve emlak işlemleri. Kuponlar maç bitince Kuponlar sekmesinde görünür.</p>
+    </div>
+  );
+}

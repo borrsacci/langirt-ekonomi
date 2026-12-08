@@ -1165,6 +1165,33 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U4, 'insert into usd_transactions (user_id, amount, balance_after, kind, counterparty) values ($1, 1, 1, $2, $3)', [U4, 'fx', 'doviz']), /permission denied/);
   });
 
+  it('piyasa akışı: herkesin borsa, döviz, banka, emlak işlemleri', async () => {
+    const feed = await as(U2, 'select * from market_feed(null, null, null, 200)');
+    const kinds = new Set(feed.map((r: any) => r.kind));
+    for (const k of ['stock', 'fx', 'bank', 'estate']) expect(kinds.has(k)).toBe(true);
+    // sıralama yeniden eskiye
+    for (let i = 1; i < feed.length; i++) expect(new Date(feed[i - 1].at).getTime()).toBeGreaterThanOrEqual(new Date(feed[i].at).getTime());
+    // başkasının hisse alımı görünür, fiyat lot başı
+    const t = await one(`select shares, amount::float a from stock_trades where user_id=$1 and side='buy' order by id limit 1`, [U3]);
+    const row = feed.find((r: any) => r.kind === 'stock' && r.user_id === U3 && r.action === 'buy' && Number(r.qty) === t.shares);
+    expect(Number(row.price)).toBeCloseTo(Math.round((t.a / t.shares) * 100) / 100, 2);
+    // döviz: kur = coin / dolar
+    const fx = feed.find((r: any) => r.kind === 'fx' && r.user_id === U4 && r.action === 'buy');
+    expect(Number(fx.price)).toBeCloseTo(Math.abs(Number(fx.amount)) / Number(fx.qty), 1);
+    // filtre ve sayfalama
+    const only = await as(U2, `select * from market_feed('bank', $1, null, 50)`, [U5]);
+    expect(only.length).toBeGreaterThan(0);
+    expect(only.every((r: any) => r.kind === 'bank' && r.user_id === U5)).toBe(true);
+    expect(only.some((r: any) => r.action === 'loan')).toBe(true);
+    const older = await as(U2, 'select * from market_feed(null, null, $1, 5)', [feed[2].at]);
+    expect(older.every((r: any) => new Date(r.at) < new Date(feed[2].at))).toBe(true);
+    // pozisyonlar
+    const pos = await as(U2, 'select * from market_positions()');
+    const openLoan = Number((await one(`select coalesce(sum(outstanding),0) s from loans where user_id=$1 and status in ('active','default')`, [U5])).s);
+    expect(Number(pos.find((r: any) => r.user_id === U5).loan)).toBeCloseTo(openLoan, 2);
+    expect(pos.find((r: any) => r.user_id === U3).stocks.length).toBeGreaterThan(0);
+  });
+
   it('sıralama tablosu', async () => {
     const lb = await as(U2, 'select * from get_leaderboard()');
     expect(lb.length).toBe(7);

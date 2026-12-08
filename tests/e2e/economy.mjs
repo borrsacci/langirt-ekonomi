@@ -28,6 +28,12 @@ const page = async () => {
   await p.goto('http://127.0.0.1:3000');
   return p;
 };
+const closeSheet = async (p) => {
+  await wait(500);
+  const b = p.locator('div.fixed.inset-0.z-50');
+  if (await b.count()) await b.first().click({ position: { x: 20, y: 20 }, timeout: 3000 }).catch(() => {});
+  await wait(400);
+};
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 let n = 0;
 const shot = (p, name) => p.screenshot({ path: `${SHOTS}/e${String(++n).padStart(2, '0')}-${name}.png` });
@@ -76,7 +82,7 @@ try {
   await wait(400);
   await shot(c, 'emlak');
   check((await db.query(`select count(*)::int c from property_owners where user_id=$1`, [caner.id])).rows[0].c === 1, 'mülk alınmadı');
-  await c.locator('div.fixed.inset-0.z-50').first().click({ position: { x: 20, y: 20 } });
+  await closeSheet(c);
   await wait(300);
 
   // Borsa: Dolar Holding 10 lot
@@ -98,7 +104,7 @@ try {
   await shot(c, 'borsa-hisse');
   check((await db.query(`select shares from stock_holdings where user_id=$1 and stock_id='DLRH'`, [caner.id])).rows[0]?.shares === 61, 'hisse alınmadı');
   check(await c.locator('canvas').count() > 0, 'grafik çizilmedi');
-  await c.locator('div.fixed.inset-0.z-50').first().click({ position: { x: 20, y: 20 } });
+  await closeSheet(c);
   await wait(300);
   await shot(c, 'borsa-liste');
 
@@ -107,6 +113,15 @@ try {
   await c.getByText('Her gün 3 görev').waitFor();
   await wait(400);
   await shot(c, 'gorevler');
+
+  // Akış: kendi işlemleri listede
+  await c.getByRole('button', { name: 'Akış', exact: true }).click();
+  await c.getByText('Dolar Holding: 50 lot aldı').waitFor();
+  check(await c.getByText('$120,00 aldı').count() === 1, 'döviz işlemi akışta yok');
+  await shot(c, 'akis');
+  await c.getByRole('button', { name: 'Kimde ne var' }).click();
+  await c.getByText('Dolar Holding 61 lot').waitFor();
+  await shot(c, 'akis-pozisyon');
 } catch (e) {
   errors.push('HATA: ' + (e.stack ?? e));
 }
