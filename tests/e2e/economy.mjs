@@ -121,6 +121,17 @@ try {
   await wait(400);
   await shot(c, 'gorevler');
 
+  // Zenginler: sıralama, kalemler, net varlık grafiği (geçmiş günleri test için doldur)
+  await db.query(`insert into net_worth_daily (day, user_id, worth, coin, deposit, usd_value, property_value, stocks_value, loans)
+    select current_date - g, $1, 20000 + (random() * 2000 - 1000) - g * 60, 20000, 0, 0, 0, 0, 0 from generate_series(1, 20) g
+    on conflict do nothing`, [caner.id]);
+  await c.getByRole('button', { name: 'Zenginler', exact: true }).click();
+  await c.getByText('Net varlık: coin + mevduat').waitFor();
+  check(await c.getByText('sen', { exact: true }).count() === 1, 'listede kendi satırım işaretli değil');
+  await c.getByRole('button', { name: /Caner/ }).first().click();
+  await wait(1200);
+  check(await c.locator('canvas').count() > 0, 'net varlık grafiği çizilmedi');
+  await shot(c, 'zenginler');
   // Akış: kendi işlemleri listede
   await c.getByRole('button', { name: 'Akış', exact: true }).click();
   await c.getByText('Dolar Holding: 50 lot aldı').waitFor();

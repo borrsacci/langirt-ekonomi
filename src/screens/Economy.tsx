@@ -6,13 +6,13 @@ import { thump } from '../lib/native';
 import { useStore } from '../lib/store';
 import { supabase } from '../lib/supabase';
 import { Button, Card, Coin, Empty, Section, Sheet, cn, confirm, inputCls, toast } from '../ui/kit';
-import { CandleChart, type Candle } from '../ui/candles';
+import { CandleChart, WorthChart, type Candle } from '../ui/candles';
 import { BankScreen } from './Bank';
 import { EstateScreen } from './Estate';
 
-type View = 'summary' | 'feed' | 'stocks' | 'fx' | 'estate' | 'bank' | 'quests';
+type View = 'summary' | 'rich' | 'feed' | 'stocks' | 'fx' | 'estate' | 'bank' | 'quests';
 const VIEWS: [View, string][] = [
-  ['summary', 'Özet'], ['feed', 'Akış'], ['stocks', 'Borsa'], ['fx', 'Döviz'], ['estate', 'Emlak'], ['bank', 'Banka'], ['quests', 'Görevler'],
+  ['summary', 'Özet'], ['rich', 'Zenginler'], ['feed', 'Akış'], ['stocks', 'Borsa'], ['fx', 'Döviz'], ['estate', 'Emlak'], ['bank', 'Banka'], ['quests', 'Görevler'],
 ];
 
 const pctTxt = (x: number, d = 1) => `%${(x * 100).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
@@ -53,6 +53,7 @@ export function EconomyScreen() {
         ))}
       </div>
       {v === 'summary' && <SummaryView go={setV} />}
+      {v === 'rich' && <RichView />}
       {v === 'feed' && <FeedView />}
       {v === 'stocks' && <StocksView />}
       {v === 'fx' && <FxView />}
@@ -96,12 +97,15 @@ function SummaryView({ go }: { go: (v: View) => void }) {
             <RefreshCw size={18} />
           </button>
         </div>
+        <MyWorthChart />
         <p className="text-sm text-chrome">
           {n(s.my_tax) > 0
             ? <>Bu varlıkla {nextMon} pazartesi <b className="text-chalk">{coin(n(s.my_tax))} coin</b> servet vergisi ödersin.</>
             : <>Servet vergisi ödemiyorsun; pazartesi Sosyal Fon'dan pay alırsın.</>}
         </p>
       </Card>
+
+      <Bulletin />
 
       <div className="grid grid-cols-2 gap-2">
         <Stat label="Dolar kuru" value={coin(n(s.kur))} sub={<Spark data={snaps?.map((x) => x.kur)} />} onClick={() => go('fx')} />
@@ -742,4 +746,139 @@ function FeedView() {
       <p className="px-1 text-xs leading-relaxed text-dim">Herkesin borsa, döviz, banka, emlak işlemleri ve birbirine gönderdiği coin ve dolar. Kuponlar maç bitince Kuponlar sekmesinde görünür.</p>
     </div>
   );
+}
+
+// ---------------- Net varlık, bülten, zenginler ----------------
+const useWorthHistory = (userId: string | undefined) =>
+  useLoad(async () => (userId ? (await rpc<{ day: string; worth: number }[]>('net_worth_history', { p_user: userId, p_days: 180 })).map((x) => ({ t: String(x.day).slice(0, 10), v: Number(x.worth) })) : []), [userId]);
+
+function MyWorthChart() {
+  const me = useStore((s) => s.me);
+  const { data } = useWorthHistory(me?.id);
+  if (!data || data.length < 2) return <p className="text-xs text-dim">Net varlık grafiğin her gün bir nokta ekleyerek oluşacak.</p>;
+  return <WorthChart data={data} height={120} />;
+}
+
+type BulletinData = {
+  week: string; inflation: number; policy_rate: number; kur: number; tax: number; social: number; dividend: number;
+  worth: number; worth_prev: number | null; rank: number; users: number; star: string | null; star_change: number | null;
+};
+
+function Bulletin() {
+  const { data: b } = useLoad(() => rpc<BulletinData | null>('my_week_bulletin'));
+  if (!b) return null;
+  const n = (x: unknown) => Number(x ?? 0);
+  const chg = b.worth_prev && n(b.worth_prev) > 0 ? n(b.worth) / n(b.worth_prev) - 1 : null;
+  const day = new Date(String(b.week).slice(0, 10) + 'T12:00:00').toLocaleDateString('tr-TR', { day: 'numeric', month: 'long' });
+  return (
+    <Section title={`Pazartesi bülteni · ${day}`}>
+      <Card className="space-y-3 text-sm">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-lg bg-pitch py-2"><div className="text-xs text-dim">Enflasyon</div><div className="font-semibold num">{signPct(n(b.inflation))}</div></div>
+          <div className="rounded-lg bg-pitch py-2"><div className="text-xs text-dim">Faiz</div><div className="font-semibold num">{pctTxt(n(b.policy_rate), 2)}</div></div>
+          <div className="rounded-lg bg-pitch py-2"><div className="text-xs text-dim">Dolar</div><div className="font-semibold num">{coin(n(b.kur))}</div></div>
+        </div>
+        <div className="space-y-1.5">
+          {n(b.tax) > 0 && <Line l="Ödediğin servet vergisi" v={`−${coin(n(b.tax))}`} tone="loss" />}
+          {n(b.social) > 0 && <Line l="Sosyal Fon payın" v={`+${coin(n(b.social))}`} tone="win" />}
+          {n(b.dividend) > 0 && <Line l="Temettü" v={`+${coin(n(b.dividend))}`} tone="win" />}
+          <Line l="Net varlığın" v={`${coin(Math.round(n(b.worth)))}${chg === null ? '' : ` (${signPct(chg)})`}`} tone={chg === null ? undefined : chg >= 0 ? 'win' : 'loss'} />
+          <Line l="Zenginler listesinde" v={`${b.rank}. / ${b.users}`} />
+          {b.star && <Line l="Haftanın yıldızı" v={`${b.star}${b.star_change === null ? '' : ` ${signPct(n(b.star_change))}`}`} />}
+        </div>
+      </Card>
+    </Section>
+  );
+}
+
+function Line({ l, v, tone }: { l: string; v: string; tone?: 'win' | 'loss' }) {
+  return (
+    <div className="flex justify-between gap-3">
+      <span className="text-chrome">{l}</span>
+      <span className={cn('font-semibold num', tone === 'win' && 'text-[#26a69a]', tone === 'loss' && 'text-[#ef5350]')}>{v}</span>
+    </div>
+  );
+}
+
+type RichRow = {
+  rank: number; user_id: string; name: string; worth: number; coin: number; deposit: number; usd_value: number;
+  property_value: number; stocks_value: number; loans: number; change_7d: number | null;
+};
+const PARTS: [keyof RichRow, string, string][] = [
+  ['coin', 'Coin', '#e6c35c'], ['deposit', 'Mevduat', '#6fb3e0'], ['usd_value', 'Dolar', '#26a69a'],
+  ['property_value', 'Emlak', '#c08bd6'], ['stocks_value', 'Hisse', '#f08a5d'],
+];
+
+function RichView() {
+  const me = useStore((s) => s.me);
+  const { data, err } = useLoad(async () =>
+    (await rpc<RichRow[]>('rich_list')).map((r) => ({
+      ...r, worth: Number(r.worth), coin: Number(r.coin), deposit: Number(r.deposit), usd_value: Number(r.usd_value),
+      property_value: Number(r.property_value), stocks_value: Number(r.stocks_value), loans: Number(r.loans),
+      change_7d: r.change_7d === null ? null : Number(r.change_7d),
+    })),
+  );
+  const [open, setOpen] = useState<string | null>(null);
+  if (err) return <Empty title="Liste açılamadı">{err}</Empty>;
+  if (!data) return <Empty title="Yükleniyor" />;
+  const total = data.reduce((t, r) => t + Math.max(r.worth, 0), 0);
+  return (
+    <div className="space-y-3 pt-4">
+      <p className="px-1 text-xs leading-relaxed text-dim">
+        Net varlık: coin + mevduat + dolar ve mülkler (bugünkü kurla) + hisseler (son fiyatla) − kredi borcu. Değişim son 7 güne göre.
+      </p>
+      {data.map((r) => {
+        const mine = r.user_id === me?.id;
+        const share = total > 0 ? Math.max(r.worth, 0) / total : 0;
+        const gross = PARTS.reduce((t, [k]) => t + Math.max(Number(r[k]), 0), 0) || 1;
+        return (
+          <div key={r.user_id} className={cn('overflow-hidden rounded-xl bg-felt', mine && 'ring-1 ring-brass/60')}>
+            <button onClick={() => setOpen(open === r.user_id ? null : r.user_id)} className="flex w-full items-center gap-3 px-4 py-3 text-left active:bg-felt-2">
+              <span className={cn('w-7 shrink-0 text-center font-display text-lg font-bold num', r.rank === 1 ? 'text-brass' : r.rank <= 3 ? 'text-chalk' : 'text-dim')}>
+                {r.rank}
+              </span>
+              <div className="min-w-0 flex-1">
+                <div className="truncate font-semibold">{r.name}{mine && <span className="ml-1.5 text-xs font-normal text-brass">sen</span>}</div>
+                <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-pitch">
+                  <div className="h-full rounded-full bg-brass/70" style={{ width: `${Math.max(share * 100, 1)}%` }} />
+                </div>
+              </div>
+              <div className="shrink-0 text-right">
+                <div className="font-semibold num">{coin(Math.round(r.worth))}</div>
+                {r.change_7d === null ? <div className="text-[11px] text-dim">yeni</div> : <ChangePill x={r.change_7d} />}
+              </div>
+            </button>
+            {open === r.user_id && (
+              <div className="space-y-3 border-t border-line/50 px-4 pb-4 pt-3">
+                <div className="flex h-2.5 overflow-hidden rounded-full bg-pitch">
+                  {PARTS.map(([k, , c]) => <div key={k} style={{ width: `${(Math.max(Number(r[k]), 0) / gross) * 100}%`, background: c }} />)}
+                </div>
+                <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-xs">
+                  {PARTS.map(([k, l, c]) => (
+                    <div key={k} className="flex items-center justify-between gap-2">
+                      <span className="flex items-center gap-1.5 text-chrome"><i className="size-2 rounded-full" style={{ background: c }} />{l}</span>
+                      <span className="num">{coin(Math.round(Number(r[k])))}</span>
+                    </div>
+                  ))}
+                  {r.loans > 0 && (
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="text-chrome">Kredi borcu</span><span className="text-[#ef5350] num">−{coin(Math.round(r.loans))}</span>
+                    </div>
+                  )}
+                </div>
+                <PersonWorth userId={r.user_id} />
+              </div>
+            )}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
+function PersonWorth({ userId }: { userId: string }) {
+  const { data } = useWorthHistory(userId);
+  if (!data) return null;
+  if (data.length < 2) return <p className="text-xs text-dim">Grafik her gün bir nokta ekleyerek oluşacak.</p>;
+  return <WorthChart data={data} height={140} />;
 }

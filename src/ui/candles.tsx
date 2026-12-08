@@ -1,5 +1,5 @@
 import {
-  CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart, createSeriesMarkers,
+  AreaSeries, CandlestickSeries, ColorType, CrosshairMode, HistogramSeries, LineStyle, createChart, createSeriesMarkers,
   type CandlestickData, type IChartApi, type Time,
 } from 'lightweight-charts';
 import { useEffect, useRef, useState } from 'react';
@@ -115,4 +115,38 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
       <div ref={ref} className="tv-chart h-full w-full" />
     </div>
   );
+}
+
+/** Net varlık çizgisi (alan grafik); t = 'YYYY-MM-DD' */
+export function WorthChart({ data, height = 160 }: { data: { t: string; v: number }[]; height?: number }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current;
+    if (!el || data.length === 0) return;
+    const up = data[data.length - 1].v >= data[0].v;
+    const color = up ? UP : DOWN;
+    const chart = createChart(el, {
+      autoSize: true,
+      layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#8fa89e', fontSize: 10, attributionLogo: false },
+      grid: { vertLines: { visible: false }, horzLines: { color: 'rgba(143,168,158,0.07)' } },
+      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.15, bottom: 0.05 } },
+      timeScale: { borderVisible: false, fixLeftEdge: true, fixRightEdge: true },
+      crosshair: { mode: CrosshairMode.Magnet, vertLine: { labelBackgroundColor: '#1d4a3b' }, horzLine: { labelBackgroundColor: '#1d4a3b' } },
+      localization: {
+        locale: 'tr-TR',
+        priceFormatter: (n: number) => n.toLocaleString('tr-TR', { maximumFractionDigits: 0 }),
+        timeFormatter: (t: Time) => (typeof t === 'string' ? dayLabel(t) : String(t)),
+      },
+      handleScale: false,
+      handleScroll: false,
+    });
+    const s = chart.addSeries(AreaSeries, {
+      lineColor: color, topColor: up ? 'rgba(38,166,154,0.35)' : 'rgba(239,83,80,0.35)', bottomColor: 'rgba(0,0,0,0)',
+      lineWidth: 2, priceLineVisible: false, pointMarkersVisible: data.length < 3,
+    });
+    s.setData(data.map((d) => ({ time: d.t as Time, value: d.v })));
+    chart.timeScale().fitContent();
+    return () => chart.remove();
+  }, [data]);
+  return <div ref={ref} style={{ height }} className="w-full" />;
 }

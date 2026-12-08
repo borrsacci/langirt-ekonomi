@@ -1115,6 +1115,31 @@ d('veritabanı kuralları', () => {
     expect(sum).toHaveProperty('tufe');
     expect(Number(sum.policy_rate)).toBe(Number(w.policy_rate));
     expect(Object.keys(sum.accounts)).toContain('sosyal_fon');
+    // pazartesi bülteni: kişisel özet, bir kez gönderilir
+    const bul = (await as(U3, 'select my_week_bulletin() b'))[0].b;
+    expect(bul.week).toBe(nextWeek);
+    expect(Number(bul.tax) + Number(bul.social)).toBeGreaterThan(0);
+    expect(bul.rank).toBeGreaterThanOrEqual(1);
+    expect(bul.users).toBe(ids.length);
+    expect(typeof bul.star).toBe('string');
+    expect((await as(U3, 'select economy_tick() r'))[0].r.bulletin_pending).toBe(true);
+    await expectErr(as(U3, 'select * from svc_week_bulletins()'), /permission denied/);
+    const sent = await as('service', 'select * from svc_week_bulletins()');
+    expect(sent).toHaveLength(ids.length);
+    expect(await as('service', 'select * from svc_week_bulletins()')).toHaveLength(0);
+    expect((await as(U3, 'select economy_tick() r'))[0].r.bulletin_pending).toBe(false);
+    // zenginler listesi ve net varlık geçmişi
+    const list = await as(U2, 'select * from rich_list()');
+    expect(list).toHaveLength(ids.length);
+    expect(list[0].rank).toBe(1);
+    for (let i = 1; i < list.length; i++) expect(Number(list[i - 1].worth)).toBeGreaterThanOrEqual(Number(list[i].worth));
+    const r3 = list.find((r: any) => r.user_id === U3);
+    expect(Number(r3.worth)).toBeCloseTo(Number(r3.coin) + Number(r3.deposit) + Number(r3.usd_value) + Number(r3.property_value) + Number(r3.stocks_value) - Number(r3.loans), 2);
+    expect(Number(r3.worth)).toBeCloseTo(Number((await one('select private.net_worth($1) n', [U3])).n), 2);
+    const hist = await as(U2, 'select * from net_worth_history($1, 30)', [U3]);
+    expect(hist.length).toBeGreaterThanOrEqual(1);
+    expect(Number(hist.at(-1).worth)).toBeCloseTo(Number(r3.worth), 2);
+    expect((await one('select count(*)::int c from net_worth_daily')).c).toBeGreaterThan(0);
     // şirket temettüsü (IDDA, 50 lot)
     expect((await one(`select count(*)::int c from transactions where user_id=$1 and kind='dividend'`, [U3])).c).toBe(1);
     // kasa sermayesi korunur

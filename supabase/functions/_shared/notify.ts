@@ -149,3 +149,31 @@ export async function notifySettled(svc: SupabaseClient, matchId: string) {
   }
   return sendToUsers(svc, to);
 }
+
+/** Pazartesi ekonomi bülteni: haftalık işlemlerden sonra herkese kişisel özet (bir kez) */
+export async function notifyWeekBulletin(svc: SupabaseClient) {
+  const { data, error } = await svc.rpc('svc_week_bulletins');
+  if (error) throw error;
+  const rows = (data ?? []) as { user_id: string; bulletin: Record<string, any> }[];
+  if (!rows.length) return { sent: 0, failed: 0 };
+  const pct = (x: number, d = 1) => `%${(Math.abs(x) * 100).toLocaleString('tr-TR', { minimumFractionDigits: d, maximumFractionDigits: d })}`;
+  const to = new Map<string, PushMessage>();
+  for (const { user_id, bulletin: b } of rows) {
+    const infl = Number(b.inflation ?? 0);
+    const worth = Number(b.worth ?? 0);
+    const prev = b.worth_prev == null ? null : Number(b.worth_prev);
+    const lines = [
+      `Enflasyon ${infl < 0 ? '−' : ''}${pct(infl, 2)} · faiz ${pct(Number(b.policy_rate ?? 0), 2)} · dolar ${coins(Number(b.kur ?? 0))}`,
+    ];
+    const money: string[] = [];
+    if (Number(b.tax) > 0) money.push(`vergi −${coins(Number(b.tax))}`);
+    if (Number(b.social) > 0) money.push(`Sosyal Fon +${coins(Number(b.social))}`);
+    if (Number(b.dividend) > 0) money.push(`temettü +${coins(Number(b.dividend))}`);
+    if (money.length) lines.push(money.join(' · '));
+    const chg = prev && prev > 0 ? (worth - prev) / prev : null;
+    lines.push(`Net varlığın ${coins(Math.round(worth))}${chg === null ? '' : ` (${chg >= 0 ? '+' : '−'}${pct(chg)})`} · ${b.rank}./${b.users}`);
+    if (b.star) lines.push(`Haftanın yıldızı: ${b.star}${b.star_change == null ? '' : ` ${Number(b.star_change) >= 0 ? '+' : '−'}${pct(Number(b.star_change))}`}`);
+    to.set(user_id, { title: 'Pazartesi ekonomi bülteni', body: lines.join('\n'), tab: 'estate' });
+  }
+  return sendToUsers(svc, to);
+}

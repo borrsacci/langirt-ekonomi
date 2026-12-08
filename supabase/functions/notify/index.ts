@@ -2,9 +2,10 @@
 //  - vapid:   web/iPhone aboneliği için sunucunun açık anahtarı
 //  - test:    çağıran kişiye deneme bildirimi
 //  - settled: admin maçı onaylayınca herkese sonuç bildirimi (bir kez)
+//  - economy_week: pazartesi haftalık işlemlerden sonra herkese kişisel ekonomi bülteni (bir kez; herhangi bir kullanıcı tetikleyebilir)
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { cors, HttpError, isUuid, json } from '../_shared/http.ts';
-import { getVapid, notifySettled, sendToUsers } from '../_shared/notify.ts';
+import { getVapid, notifySettled, notifyWeekBulletin, sendToUsers } from '../_shared/notify.ts';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
 const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
@@ -33,6 +34,7 @@ Deno.serve(async (req) => {
       if (!isUuid(body.match_id)) throw new HttpError(400, 'Geçersiz maç');
       return json(await notifySettled(svc, body.match_id));
     }
+    if (body.action === 'economy_week') return json(await notifyWeekBulletin(svc));
     throw new HttpError(400, 'Bilinmeyen işlem');
   } catch (e) {
     const status = e instanceof HttpError ? e.status : 500;

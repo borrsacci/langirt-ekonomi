@@ -12,7 +12,7 @@ import { FootballScreen } from './screens/Football';
 import { LeagueScreen } from './screens/League';
 import { Coin, ConfirmHost, Spinner, Toasts, cn } from './ui/kit';
 import { coin, usd } from './lib/format';
-import { rpc } from './lib/api';
+import { invoke, rpc } from './lib/api';
 import { useKeyboardOpen } from './lib/keyboard';
 import { checkUpdate, dismissUpdate, type UpdateInfo } from './lib/update';
 import { applyOta, useOta } from './lib/ota';
@@ -73,7 +73,13 @@ function Shell() {
   useEffect(() => {
     initPush();
     // günlük ekonomi kaydı ve pazartesi vergi/fon/faiz işlemleri (ilk açan tetikler, tek sefer çalışır)
-    const tick = () => rpc('economy_tick').catch(() => null);
+    const tick = () =>
+      rpc<{ bulletin_pending?: boolean }>('economy_tick')
+        .then((r) => {
+          // pazartesi bülteni henüz gönderilmediyse gönder (sunucu tek sefer gönderir)
+          if (r?.bulletin_pending) invoke('notify', { action: 'economy_week' }).catch(() => null);
+        })
+        .catch(() => null);
     tick();
     return onResume(tick);
   }, []);
