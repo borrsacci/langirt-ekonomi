@@ -548,11 +548,11 @@ function QuestsView() {
 
 // ---------------- Piyasa akışı ----------------
 type FeedRow = {
-  at: string; user_id: string; name: string; kind: 'stock' | 'fx' | 'bank' | 'estate'; action: string; subject: string | null;
+  at: string; user_id: string; name: string; kind: 'stock' | 'fx' | 'bank' | 'estate' | 'transfer'; action: string; subject: string | null;
   qty: number | null; price: number | null; amount: number; unit: 'coin' | 'usd'; note: string | null;
 };
 type Position = { user_id: string; name: string; loan: number; deposit: number; usd: number; stocks: { name: string; shares: number }[] };
-const KINDS: [FeedRow['kind'] | 'all', string][] = [['all', 'Tümü'], ['stock', 'Borsa'], ['fx', 'Döviz'], ['bank', 'Banka'], ['estate', 'Emlak']];
+const KINDS: [FeedRow['kind'] | 'all', string][] = [['all', 'Tümü'], ['stock', 'Borsa'], ['fx', 'Döviz'], ['bank', 'Banka'], ['estate', 'Emlak'], ['transfer', 'Gönderim']];
 
 function feedText(r: FeedRow): { title: string; sub: string } {
   const n = (x: number | null) => Number(x ?? 0);
@@ -565,6 +565,8 @@ function feedText(r: FeedRow): { title: string; sub: string } {
       const t: Record<string, string> = { loan: 'Kredi çekti', seize: 'Banka el koydu', closed: 'Kredisini kapattı', deposit: 'Mevduata yatırdı', withdraw: 'Mevduattan çekti' };
       return { title: t[r.action] ?? r.action, sub: r.action === 'loan' || r.action === 'seize' ? (r.note ?? '') : '' };
     }
+    case 'transfer':
+      return { title: `${r.subject} adlı kişiye ${r.unit === 'usd' ? 'dolar' : 'coin'} gönderdi`, sub: r.note ? `“${r.note}”` : '' };
     case 'estate':
       if (r.action === 'deed') return { title: `${r.subject} tapusunu aldı`, sub: `${r.note} sattı` };
       return {
@@ -676,7 +678,7 @@ function FeedView() {
           )}
         </div>
       )}
-      <p className="px-1 text-xs leading-relaxed text-dim">Herkesin borsa, döviz, banka ve emlak işlemleri. Kuponlar maç bitince Kuponlar sekmesinde görünür.</p>
+      <p className="px-1 text-xs leading-relaxed text-dim">Herkesin borsa, döviz, banka, emlak işlemleri ve birbirine gönderdiği coin ve dolar. Kuponlar maç bitince Kuponlar sekmesinde görünür.</p>
     </div>
   );
 }

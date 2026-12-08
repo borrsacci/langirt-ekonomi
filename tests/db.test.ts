@@ -1185,6 +1185,15 @@ d('veritabanı kuralları', () => {
     expect(only.some((r: any) => r.action === 'loan')).toBe(true);
     const older = await as(U2, 'select * from market_feed(null, null, $1, 5)', [feed[2].at]);
     expect(older.every((r: any) => new Date(r.at) < new Date(feed[2].at))).toBe(true);
+    // kişiler arası gönderim: alıcı ve not görünür
+    await as(U3, 'select transfer_coins($1, 15, $2)', [U2, 'çay parası']);
+    await as(U4, 'select transfer_usd($1, 1, null)', [U2]);
+    const tr = await as(U2, `select * from market_feed('transfer', null, null, 10)`);
+    const u2name = (await one('select display_name from profiles where id=$1', [U2])).display_name;
+    expect(tr.find((r: any) => r.user_id === U3 && r.action === 'coin')).toMatchObject({ subject: u2name, note: 'çay parası', unit: 'coin' });
+    expect(Number(tr.find((r: any) => r.user_id === U3 && r.action === 'coin').amount)).toBe(-15);
+    expect(tr.some((r: any) => r.user_id === U4 && r.action === 'usd' && Number(r.amount) === -1)).toBe(true);
+    expect(tr.every((r: any) => !String(r.note ?? '').startsWith('Tapu'))).toBe(true);
     // pozisyonlar
     const pos = await as(U2, 'select * from market_positions()');
     const openLoan = Number((await one(`select coalesce(sum(outstanding),0) s from loans where user_id=$1 and status in ('active','default')`, [U5])).s);
