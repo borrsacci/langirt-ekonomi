@@ -87,6 +87,8 @@ d('başarımlar', () => {
     await q(`select ledger($1, -300, 'admin', null, null, 'test')`, [U.Burak]);
     // 2) taban göçü: ödemeler geri alınır, bakiye eksiye düşmez
     for (const f of rest.slice(1)) await db.query(readFileSync(`supabase/migrations/${f}`, 'utf8'));
+    // bu testte geçmiş maçlar taban: ısınma eşiği kapalı (ayrı test ediliyor)
+    await db.query(`update app_settings set value = '0'::jsonb where key = 'achievements_warmup'`);
     expect(await bal('Özcan')).toBe(0);
     expect(await bal('Fadullah')).toBe(0);
     expect(await bal('Burak')).toBe(0);

@@ -310,9 +310,11 @@ d('veritabanı kuralları', () => {
     expected[U2] += 30;
     expected[U3] += 10;
     expected[U4] += 10;
-    // ilk onaylı maç tüm rekorları açar (başarımlar ayrıca test ediliyor)
-    for (const r of (await admin.query(`select user_id, sum(amount)::float s from transactions where kind='achievement' and match_id=$1 group by user_id`, [M1])).rows)
-      expected[r.user_id] += r.s;
+    // ilk onaylı maç tüm rekorları açar ama ilk 20 maç taban: ödül yok
+    expect((await one(`select count(*)::int c from transactions where kind='achievement' and match_id=$1`, [M1])).c).toBe(0);
+    const ach = await one(`select count(*)::int c, bool_and(baseline) b, sum(paid)::float p from achievements where match_id=$1`, [M1]);
+    expect(ach.c).toBeGreaterThan(0);
+    expect(ach).toMatchObject({ b: true, p: 0 });
     for (const u of Object.keys(expected)) expect(await bal(u)).toBeCloseTo(expected[u], 2);
     const rw = await admin.query(`select count(*)::int c, sum(amount)::float s from transactions where kind='reward' and match_id=$1`, [M1]);
     expect(rw.rows[0]).toEqual({ c: 4, s: 80 });

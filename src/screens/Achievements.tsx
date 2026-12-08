@@ -27,7 +27,7 @@ export function AchievementsScreen() {
   return (
     <div className="space-y-6 pt-4">
       <p className="px-1 text-sm leading-relaxed text-dim">
-        Onaylanan bir maçta rekor kırılırsa ödül hemen hesaba geçer. Eşitlemek yetmez, geçmek gerekir. Şimdiki rekorlar geçmiş maçlardan gelen taban değerlerdir.
+        Onaylanan bir maçta rekor kırılırsa ödül hemen hesaba geçer. Eşitlemek yetmez, geçmek gerekir. İlk 20 onaylı maçta kırılan rekorlar taban sayılır, ödül 21. maçtan itibaren başlar.
       </p>
       <div className="space-y-2">
         {ORDER.map((k) => {
@@ -85,7 +85,7 @@ export function AchievementsScreen() {
           ))}
         </div>
         <p className="px-1 text-xs text-dim">
-          1 Aralık'tan önce oynanan maçların rekorları taban kabul edildi, ödül verilmedi. Bunları geçen ödülü alır. Hesabı olmayan oyuncuya coin gitmez.
+          Ligin ilk 20 onaylı maçındaki rekorlar taban kabul edilir, ödül verilmez. Bunları geçen ödülü alır. Hesabı olmayan oyuncuya coin gitmez.
         </p>
       </Section>
       <MatchDetail matchId={sel} onClose={() => setSel(null)} />
