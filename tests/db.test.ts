@@ -1174,6 +1174,20 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U4, 'insert into usd_transactions (user_id, amount, balance_after, kind, counterparty) values ($1, 1, 1, $2, $3)', [U4, 'fx', 'doviz']), /permission denied/);
   });
 
+  it('admin isim değiştirir; bağlı oyuncu ve hissesi de güncellenir', async () => {
+    const u = await one('select display_name, player_id from profiles where id=$1', [U3]);
+    await expectErr(as(U2, 'select admin_rename_user($1, $2)', [U3, 'Yeni Ad']), /sadece admin/);
+    await expectErr(as(A, 'select admin_rename_user($1, $2)', [U3, 'X']), /2-24/);
+    await as(A, 'select admin_rename_user($1, $2)', [U3, 'Burak Y']);
+    expect((await one('select display_name from profiles where id=$1', [U3])).display_name).toBe('Burak Y');
+    expect((await one('select name from players where id=$1', [u.player_id])).name).toBe('Burak Y');
+    expect((await one('select name from stocks where player_id=$1', [u.player_id])).name).toBe('Burak Y');
+    // sadece görünen ad
+    await as(A, 'select admin_rename_user($1, $2, false)', [U3, 'Bu']);
+    expect((await one('select name from players where id=$1', [u.player_id])).name).toBe('Burak Y');
+    await as(A, 'select admin_rename_user($1, $2)', [U3, u.display_name]);
+  });
+
   it('piyasa akışı: herkesin borsa, döviz, banka, emlak işlemleri', async () => {
     const feed = await as(U2, 'select * from market_feed(null, null, null, 200)');
     const kinds = new Set(feed.map((r: any) => r.kind));

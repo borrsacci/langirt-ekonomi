@@ -1,6 +1,6 @@
 import { ArrowLeft } from 'lucide-react';
 import { useEffect, useState } from 'react';
-import { invoke, rpc } from '../lib/api';
+import { errText, invoke, rpc } from '../lib/api';
 import { coin, when } from '../lib/format';
 import { useStore, usePlayerName } from '../lib/store';
 import { supabase } from '../lib/supabase';
@@ -338,6 +338,8 @@ function UserSheet({ p, onClose, free, access, onAccess }: { p: Profile | null; 
   const [note, setNote] = useState('');
   const [pw, setPw] = useState('');
   const [link, setLink] = useState('');
+  const [name, setName] = useState('');
+  const [withPlayer, setWithPlayer] = useState(true);
   const done = async (msg: string) => {
     toast(msg);
     await refresh('profiles', 'leaderboard', 'me');
@@ -353,6 +355,31 @@ function UserSheet({ p, onClose, free, access, onAccess }: { p: Profile | null; 
             <Coin value={coin(p.balance)} className="text-brass" />
           </div>
           {!p.is_admin && <AccessEditor userId={p.id} access={access} onSaved={onAccess} />}
+          <Section title="İsim değiştir">
+            <input className={inputCls} placeholder={p.display_name} maxLength={24} value={name} onChange={(e) => setName(e.target.value)} aria-label="Yeni isim" />
+            {p.player_id && (
+              <label className="flex items-center gap-2 text-sm text-chrome">
+                <input type="checkbox" checked={withPlayer} onChange={(e) => setWithPlayer(e.target.checked)} className="size-4 accent-brass" />
+                Oyuncu adı ve hissesi de değişsin
+              </label>
+            )}
+            <Button
+              className="w-full"
+              disabled={name.trim().length < 2 || name.trim() === p.display_name}
+              onClick={async () => {
+                try {
+                  await rpc('admin_rename_user', { p_user: p.id, p_name: name.trim(), p_with_player: withPlayer });
+                  setName('');
+                  await refresh('players');
+                  await done('İsim değiştirildi');
+                } catch (e) {
+                  toast(errText(e), 'error');
+                }
+              }}
+            >
+              İsmi kaydet
+            </Button>
+          </Section>
           <Section title="Coin ekle veya düş">
             <div className="grid grid-cols-[1fr_1.4fr] gap-2">
               <input className={inputCls} inputMode="decimal" placeholder="ör. 500 veya -100" value={amount} onChange={(e) => setAmount(e.target.value.replace(/[^0-9.,-]/g, ''))} />
