@@ -570,6 +570,17 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U2, 'select place_sports_coupon(300.01, $1)', [legs([['e1', '1', 1.85]])]), /en fazla 300 coin/);
     expect(await one(`select count(*)::int c from sports_coupons`)).toEqual({ c: 0 }); // hatalı kupon iz bırakmaz
 
+    // maç başı risk sınırı: kasa sermayesinin %0,2'si (~100 coin) → 1,85 oranla 100 coin'lik kupon (185) reddedilir
+    await as(A, 'select admin_set_sports_risk(0.002, 0.3)');
+    await expectErr(as(U3, 'select place_sports_coupon(100, $1)', [legs([['e1', '1', 1.85]])]), /Arsenal - Chelsea maçı için risk limitini/);
+    // karşı seçeneklere yatan para kasada kalır: X'e 20 (72) ve 1'e 20 (37) → en kötü sonuç beraberlik: 72 − 20 = 52
+    await as(U3, 'select place_sports_coupon(20, $1)', [legs([['e1', 'X', 3.6]])]);
+    await as(U3, 'select place_sports_coupon(20, $1)', [legs([['e1', '1', 1.85]])]);
+    expect(Number((await one(`select private.sports_event_exposure('e1') x`)).x)).toBeCloseTo(Math.max(72 - 20, 37 - 20), 2);
+    await expectErr(as(U2, 'select admin_set_sports_risk(0.1, 0.3)'), /sadece admin/);
+    await as(A, 'select admin_set_sports_risk(0.1, 0.3)');
+    await admin.query(`delete from sports_coupons where user_id=$1`, [U3]); // testin geri kalanı için temizlik (bakiye kontrolü U3'te yapılmıyor)
+
     const b2 = await bal(U2);
     const c1 = (await as(U2, 'select place_sports_coupon(10, $1) r', [legs([['e1', '1', 1.85], ['e2', 'O', 1.45], ['e3', 'X', 3.4]])]))[0].r;
     expect(Number(c1.odds)).toBe(couponOdds([1.85, 1.45, 3.4]));
