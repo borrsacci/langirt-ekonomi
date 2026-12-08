@@ -45,6 +45,11 @@ body,
     height: 100dvh;
   }
 }
+/* Android uygulaması: klavye açılınca uygulama zaten klavyenin üstüne sığdırılıyor (MainActivity).
+   dvh de küçülünce ekran iki kez daralıyordu; burada pencere yüksekliğini aynen kullan. */
+html.native #root {
+  height: 100%;
+}
 body {
   background: var(--color-pitch);
   color: var(--color-chalk);
