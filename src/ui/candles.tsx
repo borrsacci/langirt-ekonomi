@@ -16,6 +16,7 @@ const dayLabel = (t: string) => new Date(t + 'T12:00:00').toLocaleDateString('tr
 /** TradingView tarzı günlük mum grafik: hacim çubukları, artı imleç, üstte A/Y/D/K göstergesi, oyuncu maçı işaretleri */
 export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volumeUnit?: string }) {
   const ref = useRef<HTMLDivElement>(null);
+  const chartRef = useRef<IChartApi | null>(null);
   const [hover, setHover] = useState<Candle | null>(null);
   const last = data[data.length - 1];
   const shown = hover ?? last;
@@ -30,7 +31,7 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
       autoSize: true,
       layout: { background: { type: ColorType.Solid, color: 'transparent' }, textColor: '#8fa89e', fontSize: 11, attributionLogo: false },
       grid: { vertLines: { color: 'rgba(143,168,158,0.07)' }, horzLines: { color: 'rgba(143,168,158,0.07)' } },
-      rightPriceScale: { borderVisible: false, scaleMargins: { top: 0.12, bottom: 0.24 } },
+      rightPriceScale: { borderVisible: false, minimumWidth: 58, scaleMargins: { top: 0.12, bottom: 0.24 } },
       timeScale: { borderVisible: false, rightOffset: 3, barSpacing: 14, minBarSpacing: 4 },
       crosshair: {
         mode: CrosshairMode.Normal,
@@ -42,8 +43,12 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
         priceFormatter: fmt,
         timeFormatter: (t: Time) => (typeof t === 'string' ? dayLabel(t) : String(t)),
       },
-      handleScale: { axisPressedMouseMove: false },
+      // TradingView gibi: sağdaki fiyat eksenini yukarı/aşağı sürükleyince mumlar uzayıp kısalır,
+      // alttaki tarih eksenini sürükleyince sıklaşır/seyrekleşir; iki parmakla yakınlaştırma; eksene çift dokununca sıfırlanır
+      handleScale: { axisPressedMouseMove: { time: true, price: true }, pinch: true, mouseWheel: true, axisDoubleClickReset: { time: true, price: true } },
+      handleScroll: { horzTouchDrag: true, vertTouchDrag: false, pressedMouseMove: true, mouseWheel: false },
     });
+    chartRef.current = chart;
     const candles = chart.addSeries(CandlestickSeries, {
       upColor: UP, downColor: DOWN, borderUpColor: UP, borderDownColor: DOWN, wickUpColor: UP, wickDownColor: DOWN,
       priceLineStyle: LineStyle.Dotted, priceFormat: { type: 'price', precision: 2, minMove: 0.01 },
@@ -68,7 +73,10 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
       const bar = p.time ? (p.seriesData.get(candles) as CandlestickData | undefined) : undefined;
       setHover(bar && typeof p.time === 'string' ? (byTime.get(p.time) ?? null) : null);
     });
-    return () => chart.remove();
+    return () => {
+      chartRef.current = null;
+      chart.remove();
+    };
   }, [data]);
 
   if (data.length === 0) return <div className="grid h-full place-items-center text-sm text-dim">Henüz işlem yok</div>;
@@ -84,7 +92,20 @@ export function CandleChart({ data, volumeUnit = 'lot' }: { data: Candle[]; volu
         <b className={chg >= 0 ? 'text-[#26a69a]' : 'text-[#ef5350]'}>{chg >= 0 ? '+' : '−'}%{fmt(Math.abs(chg * 100))}</b>
         <span className="text-dim">Hacim {fmtVol(shown.volume)} {volumeUnit}</span>
       </div>
-      <div ref={ref} className="h-full w-full" />
+      <button
+        onClick={() => {
+          const c = chartRef.current;
+          if (!c) return;
+          c.priceScale('right').applyOptions({ autoScale: true });
+          c.timeScale().setVisibleLogicalRange({ from: data.length - 30, to: data.length + 2 });
+        }}
+        className="absolute bottom-7 right-1 z-10 rounded-md bg-felt-2/90 px-1.5 py-0.5 text-[10px] font-bold text-chrome"
+        aria-label="Grafiği sıfırla"
+      >
+        OTO
+      </button>
+      {/* sürükleme grafiğe gitsin, alttan açılan pencereyi kapatmasın */}
+      <div ref={ref} className="h-full w-full" onPointerDown={(e) => e.stopPropagation()} onTouchStart={(e) => e.stopPropagation()} />
     </div>
   );
 }
