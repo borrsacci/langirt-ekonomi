@@ -248,10 +248,19 @@ d('veritabanı kuralları', () => {
     expect(await one('select half, last_ball from matches where id=$1', [M1])).toEqual({ half: 1, last_ball: true });
     await goal(U2, P['Burak'], 0);
     // devre arası: mevki değişimi bir kez
+    const swA = randomUUID();
+    await as(U2, 'select swap_roles($1,$2,$3)', [M1, swA, 'A']);
     await as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']);
     await expectErr(as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']), /hakkını kullandı/);
+    // devre arasında geri alınabilir (son işlem olmasa bile)
+    await as(U2, 'select undo_event($1,$2)', [M1, swA]);
+    const swA2 = randomUUID();
+    await as(U2, 'select swap_roles($1,$2,$3)', [M1, swA2, 'A']);
+    await as(U2, 'select undo_event($1,$2)', [M1, swA2]);
     // 2. yarı
     await as(U2, 'select set_clock($1,true)', [M1]);
+    await advanceClock(M1, 1_000);
+    await expectErr(as(U2, 'select undo_event($1,$2)', [M1, (await one(`select id from match_events where match_id=$1 and kind='swap' and team='B' and deleted_at is null`, [M1])).id]), /ikinci yarı başlamadan/);
     await expectErr(as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'A']), /devre arasında/); // ikinci yarı başladı
     await advanceClock(M1, 50_000);
     await goal(U2, P['Caner']);

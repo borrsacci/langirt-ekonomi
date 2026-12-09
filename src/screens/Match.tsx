@@ -715,7 +715,9 @@ function LiveView({ match }: { match: MatchRow }) {
 function canUndo(m: MatchRow, events: MatchEvent[], e: MatchEvent, remaining: number): boolean {
   const live = liveEvents(events);
   const latest = live[live.length - 1];
-  if (e.kind === 'swap') return m.status === 'live' && latest?.id === e.id;
+  if (e.kind === 'swap')
+    return m.status === 'live' && m.half === 2 && !m.clock_running && m.clock_remaining_ms === 180000 &&
+      !events.some((x) => x.kind === 'goal' && x.half === 2 && !x.deleted_at);
   if (e.ends_half) {
     if (latest?.id !== e.id) return false;
     if (e.half === 1) return m.status === 'live' && m.half === 2 && !m.clock_running && remaining === HALF_MS;
