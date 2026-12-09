@@ -1113,6 +1113,9 @@ d('veritabanı kuralları', () => {
     // özet
     const sum = (await as(U3, 'select economy_summary() s'))[0].s;
     expect(sum).toHaveProperty('tufe');
+    // TÜFE: para basılmadıkça kurla birlikte hareket eder; oyuncunun coinini varlığa çevirmesi düşürmez
+    const minted = Number((await one(`select sum(amount) s from system_transactions where from_code is null and currency='coin'`)).s);
+    expect(Number(sum.tufe)).toBeCloseTo(50 * Number(sum.kur) / 100 + 50 * minted / 1350000, 1);
     expect(Number(sum.policy_rate)).toBe(Number(w.policy_rate));
     expect(Object.keys(sum.accounts)).toContain('sosyal_fon');
     // pazartesi bülteni: kişisel özet, bir kez gönderilir
