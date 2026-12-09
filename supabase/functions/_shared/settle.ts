@@ -7,6 +7,12 @@ function outcome(a: number, b: number): Outcome {
   return a > b ? 'A' : a < b ? 'B' : 'D';
 }
 
+/** Oyuncunun golleri; mevki verilmişse sadece o mevkideyken attıkları */
+function goalsOf(f: MatchFacts, player: string, role?: 'F' | 'K'): number {
+  if (!role) return f.playerGoals[player] ?? 0;
+  return f.roleGoals?.[player]?.[role] ?? 0;
+}
+
 export function settleRule(rule: BetRule, f: MatchFacts): BetResult {
   const won = (c: boolean): BetResult => (c ? 'won' : 'lost');
   switch (rule.k) {
@@ -35,16 +41,18 @@ export function settleRule(rule: BetRule, f: MatchFacts): BetResult {
     case 'btts':
       return won((f.goalsA > 0 && f.goalsB > 0) === rule.yes);
     case 'pg':
-      return won(((f.playerGoals[rule.player] ?? 0) > 0) === rule.yes);
+      return won((goalsOf(f, rule.player, rule.role) > 0) === rule.yes);
     case 'pgl': {
-      const g = f.playerGoals[rule.player] ?? 0;
+      const g = goalsOf(f, rule.player, rule.role);
       return won(rule.side === 'over' ? g > rule.line : g < rule.line);
     }
     case 'fg':
       if (f.firstScorer === null) return 'void';
-      return won(f.firstScorer === rule.player);
+      return won(f.firstScorer === rule.player && (!rule.role || f.firstRole === rule.role));
   }
 }
+
+const roleTxt = (r?: 'F' | 'K') => (r === 'F' ? ' forvetken' : r === 'K' ? ' kaleciyken' : '');
 
 export function ruleText(rule: BetRule, name: (id: string) => string): string {
   const o = (x: Outcome) => (x === 'A' ? 'Mavi' : x === 'B' ? 'Kırmızı' : 'Beraberlik');
@@ -68,10 +76,10 @@ export function ruleText(rule: BetRule, name: (id: string) => string): string {
     case 'btts':
       return `KG ${rule.yes ? 'Var' : 'Yok'}`;
     case 'pg':
-      return `${name(rule.player)} gol ${rule.yes ? 'atar' : 'atamaz'}`;
+      return `${name(rule.player)}${roleTxt(rule.role)} gol ${rule.yes ? 'atar' : 'atamaz'}`;
     case 'pgl':
-      return `${name(rule.player)} ${rule.line.toFixed(1).replace('.', ',')} gol ${rule.side === 'over' ? 'üst' : 'alt'}`;
+      return `${name(rule.player)}${roleTxt(rule.role)} ${rule.line.toFixed(1).replace('.', ',')} gol ${rule.side === 'over' ? 'üst' : 'alt'}`;
     case 'fg':
-      return `İlk gol: ${name(rule.player)}`;
+      return `İlk gol: ${name(rule.player)}${rule.role ? (rule.role === 'F' ? ' (forvetken)' : ' (kaleciyken)') : ''}`;
   }
 }

@@ -293,6 +293,8 @@ d('veritabanı kuralları', () => {
     expect(facts.firstScorer).toBe(P['Okan']);
     const sels = (await admin.query('select rule, result from selections where match_id=$1', [M1])).rows;
     for (const s of sels) expect(s.result).toBe(settleRule(s.rule, facts));
+    // Tolga kalecide başladı, forvete geçip gol attı: "Tolga kaleciyken gol atar" bahsi tutmaz
+    expect((await sel(M1, `pg_${P['Tolga']}`, 'Y').then((x) => one('select result, rule from selections where id=$1', [x.id])))).toMatchObject({ result: 'lost', rule: { role: 'K' } });
     // ödemeler
     const bets = (await admin.query('select b.*, s.result from bets b join selections s on s.id=b.selection_id where b.match_id=$1', [M1])).rows;
     const expected = { ...before };

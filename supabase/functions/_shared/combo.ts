@@ -89,8 +89,12 @@ export function simulate(draws: Rates[], l: Lineup, n = COMBO.sims, seed = COMBO
       }
     }
     const playerGoals: Record<string, number> = {};
-    ids.forEach((id, k) => (playerGoals[id] = g[k]));
-    out.push({ goalsA: g[0] + g[1], goalsB: g[2] + g[3], htA, htB, playerGoals, firstScorer: ids[first] });
+    const roleGoals: Record<string, { F: number; K: number }> = {};
+    ids.forEach((id, k) => {
+      playerGoals[id] = g[k];
+      roleGoals[id] = SLOTS[k][1] === 'F' ? { F: g[k], K: 0 } : { F: 0, K: g[k] };
+    });
+    out.push({ goalsA: g[0] + g[1], goalsB: g[2] + g[3], htA, htB, playerGoals, firstScorer: ids[first], roleGoals, firstRole: SLOTS[first][1] as 'F' | 'K' });
   }
   return out;
 }

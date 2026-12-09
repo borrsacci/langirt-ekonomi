@@ -28,7 +28,7 @@ export function goalsOf(events: MatchEvent[]): MatchEvent[] {
 /** Bahis sonuçlandırma ve skor tablosu için gerekli olgular */
 export function deriveFacts(events: MatchEvent[]): MatchFacts {
   const goals = goalsOf(events);
-  const f: MatchFacts = { goalsA: 0, goalsB: 0, htA: 0, htB: 0, playerGoals: {}, firstScorer: null };
+  const f: MatchFacts = { goalsA: 0, goalsB: 0, htA: 0, htB: 0, playerGoals: {}, firstScorer: null, roleGoals: {}, firstRole: null };
   for (const g of goals) {
     if (g.team === 'A') f.goalsA++;
     else f.goalsB++;
@@ -36,10 +36,17 @@ export function deriveFacts(events: MatchEvent[]): MatchFacts {
       if (g.team === 'A') f.htA++;
       else f.htB++;
     }
-    if (g.player_id) f.playerGoals[g.player_id] = (f.playerGoals[g.player_id] ?? 0) + 1;
+    if (g.player_id) {
+      f.playerGoals[g.player_id] = (f.playerGoals[g.player_id] ?? 0) + 1;
+      if (g.role === 'F' || g.role === 'K') {
+        const r = (f.roleGoals![g.player_id] ??= { F: 0, K: 0 });
+        r[g.role]++;
+      }
+    }
   }
   const first = [...goals].sort((x, y) => x.half - y.half || x.seq - y.seq)[0];
   f.firstScorer = first?.player_id ?? null;
+  f.firstRole = first?.role === 'F' || first?.role === 'K' ? first.role : null;
   return f;
 }
 

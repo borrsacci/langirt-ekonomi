@@ -98,9 +98,10 @@ export type BetRule =
   | { k: 'ou'; line: number; side: 'over' | 'under' } // toplam gol alt/üst
   | { k: 'tg'; team: Team; line: number; side: 'over' | 'under' } // takımın attığı gol alt/üst
   | { k: 'btts'; yes: boolean } // karşılıklı gol
-  | { k: 'pg'; player: string; yes: boolean } // oyuncu gol atar
-  | { k: 'pgl'; player: string; line: number; side: 'over' | 'under' } // oyuncu gol sayısı alt/üst
-  | { k: 'fg'; player: string }; // ilk golü atan
+  // role: varsa sadece o mevkideyken atılan goller sayılır (oyuncu maç içinde yer değiştirse de)
+  | { k: 'pg'; player: string; yes: boolean; role?: 'F' | 'K' } // oyuncu gol atar
+  | { k: 'pgl'; player: string; line: number; side: 'over' | 'under'; role?: 'F' | 'K' } // oyuncu gol sayısı alt/üst
+  | { k: 'fg'; player: string; role?: 'F' | 'K' }; // ilk golü atan
 
 export type BetResult = 'won' | 'lost' | 'void';
 
@@ -111,4 +112,7 @@ export interface MatchFacts {
   htB: number;
   playerGoals: Record<string, number>;
   firstScorer: string | null;
+  /** oyuncunun forvetken ve kaleciyken attığı goller */
+  roleGoals?: Record<string, { F: number; K: number }>;
+  firstRole?: 'F' | 'K' | null;
 }

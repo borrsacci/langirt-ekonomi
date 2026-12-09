@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { drawTeams } from '../supabase/functions/_shared/draw.ts';
 import { deriveFacts, roleTimes, segmentsOf } from '../supabase/functions/_shared/game.ts';
 import { emptyParams, fitForLineup, fitModel, type ModelParams } from '../supabase/functions/_shared/model.ts';
-import { applyMargin, priceMatch } from '../supabase/functions/_shared/pricing.ts';
+import { applyMargin, bestArrangement, priceMatch } from '../supabase/functions/_shared/pricing.ts';
 import { settleRule } from '../supabase/functions/_shared/settle.ts';
 import { HALF_MS, type Lineup, pairKey } from '../supabase/functions/_shared/types.ts';
 import { mulberry32, simulateMatch } from './sim.ts';
@@ -161,10 +161,18 @@ describe('model', () => {
       const e = priceMatch(fit, l, names).probs;
       expect(Math.abs(t.A - e.A)).toBeLessThan(0.07);
     }
-    // aynı oyuncu yanlış mevkide daha zayıf görünür
-    const pr1 = priceMatch(fit, { AF: 'ace', AK: 'wall', BF: 'mid3', BK: 'mid4' }, names).probs.A;
-    const pr2 = priceMatch(fit, { AF: 'wall', AK: 'ace', BF: 'mid3', BK: 'mid4' }, names).probs.A;
-    expect(pr1).toBeGreaterThan(pr2);
+    // takımlar maç içinde yer değiştirebildiği için kasa en iyi dizilişi varsayar: yanlış başlayan kadro aynı fiyatlanır
+    const wrong = { AF: 'wall', AK: 'ace', BF: 'mid3', BK: 'mid4' } as Lineup;
+    expect(bestArrangement(fit, wrong)).toMatchObject({ AF: 'ace', AK: 'wall' });
+    const pr1 = priceMatch(fit, { AF: 'ace', AK: 'wall', BF: 'mid3', BK: 'mid4' }, names);
+    const pr2 = priceMatch(fit, wrong, names);
+    expect(pr2.probs.A).toBeCloseTo(pr1.probs.A, 9);
+    // oyuncu pazarı başladığı mevkiye bağlı: kalecide başlayan iyi forvetin "kaleciyken" gol bahsi
+    const aceK = pr2.markets.find((m) => m.code === 'pg_ace')!;
+    expect(aceK.title).toContain('kaleciyken');
+    expect(aceK.selections[0].rule).toMatchObject({ k: 'pg', player: 'ace', role: 'K' });
+    const aceF = pr1.markets.find((m) => m.code === 'pg_ace')!;
+    expect(aceF.selections[0].prob).toBeGreaterThan(aceK.selections[0].prob);
   });
 
   it('eski maçların ağırlığı azalır (form)', () => {
@@ -242,6 +250,15 @@ describe('bahis sonuçlandırma', () => {
   const f = { goalsA: 3, goalsB: 3, htA: 2, htB: 1, playerGoals: { p1: 2, p3: 3, p2: 1 }, firstScorer: 'p1' };
   it('kurallar', () => {
     expect(settleRule({ k: 'ms', o: 'D' }, f)).toBe('won');
+    // mevkiye bağlı oyuncu bahisleri: sadece o mevkideyken atılan goller sayılır
+    const rf = { ...f, playerGoals: { x: 3 }, roleGoals: { x: { F: 3, K: 0 } }, firstScorer: 'x', firstRole: 'F' as const };
+    expect(settleRule({ k: 'pg', player: 'x', yes: true, role: 'K' }, rf)).toBe('lost');
+    expect(settleRule({ k: 'pg', player: 'x', yes: true, role: 'F' }, rf)).toBe('won');
+    expect(settleRule({ k: 'pg', player: 'x', yes: true }, rf)).toBe('won'); // eski bahis: tüm goller
+    expect(settleRule({ k: 'pgl', player: 'x', line: 1.5, side: 'over', role: 'K' }, rf)).toBe('lost');
+    expect(settleRule({ k: 'pgl', player: 'x', line: 1.5, side: 'under', role: 'K' }, rf)).toBe('won');
+    expect(settleRule({ k: 'fg', player: 'x', role: 'K' }, rf)).toBe('lost');
+    expect(settleRule({ k: 'fg', player: 'x', role: 'F' }, rf)).toBe('won');
     expect(settleRule({ k: 'ms', o: 'A' }, f)).toBe('lost');
     expect(settleRule({ k: 'dc', o: ['A', 'D'] }, f)).toBe('won');
     expect(settleRule({ k: 'dc', o: ['A', 'B'] }, f)).toBe('lost');

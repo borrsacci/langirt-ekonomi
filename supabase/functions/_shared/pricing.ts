@@ -272,29 +272,40 @@ function mainLine(dist: number[]): number {
   return best;
 }
 
-export function priceMatch(
-  params: ModelParams,
-  lineup: Lineup,
-  playerName: (id: string) => string,
-  opts: Partial<PricingOptions> = {},
-): MatchPricing {
-  const o = { ...DEFAULT_PRICING, ...opts };
-  const rates = slotRates(params, lineup);
-  // Belirsizlik örnekleri varsa sonuç dağılımları onların ortalamasıdır (posterior predictive)
-  let draws = predictiveDraws(params, lineup, o.draws) ?? [rates];
-  const T = HALF_MS / 1000;
-  const mus = draws.map((r) => Math.max(r.AF + r.AK, r.BF + r.BK) * T).sort((a, b) => a - b);
-  const maxMu = mus[Math.floor(mus.length * 0.999)] ?? mus[mus.length - 1];
-  const N = Math.min(o.maxGoalsPerHalf, Math.ceil(maxMu + 6 * Math.sqrt(maxMu) + 6));
-  // aşırı uç örnekler (kesme sınırının dışına taşan) ortalamayı bozmasın
-  draws = draws.filter((r) => Math.max(r.AF + r.AK, r.BF + r.BK) * T * 2 < 2 * N - 6 * Math.sqrt(2 * N));
-  // örnekler tek tek işlenip ortalamaya eklenir (bellek sabit kalır)
+/**
+ * Takımlar maç içinde forvet/kaleci yer değiştirebilir. Bahisler maç başlamadan kapandığı için kasa, her takımın
+ * kendisi için en iyi dizilişte oynayacağını varsayar (maç sonucu, skor, takım golleri bu dizilişle hesaplanır).
+ * Böylece "zayıf dizilişte başlayıp sonra değiştirme" ile oran avantajı elde edilemez.
+ */
+export function bestArrangement(params: ModelParams, l: Lineup): Lineup {
+  const edge = (x: Lineup, t: Team) => {
+    const r = slotRates(params, x);
+    const a = r.AF + r.AK, b = r.BF + r.BK;
+    return t === 'A' ? a - b : b - a;
+  };
+  let best = l;
+  const swapA: Lineup = { ...best, AF: best.AK, AK: best.AF };
+  if (edge(swapA, 'A') > edge(best, 'A') + 1e-12) best = swapA;
+  const swapB: Lineup = { ...best, BF: best.BK, BK: best.BF };
+  if (edge(swapB, 'B') > edge(best, 'B') + 1e-12) best = swapB;
+  return best;
+}
+
+interface Agg {
+  full: number[][];
+  half: number[][];
+  pNone: Record<Slot, number>;
+  qFirst: Record<Slot, number>;
+  pGoals: Record<Slot, number[]>;
+  htft: number[][];
+}
+
+function aggregate(draws: Record<Slot, number>[], N: number): Agg {
   let full: number[][] = [], half: number[][] = [];
   const pNone = { AF: 0, AK: 0, BF: 0, BK: 0 } as Record<Slot, number>;
   const qFirst = { AF: 0, AK: 0, BF: 0, BK: 0 } as Record<Slot, number>;
   const pGoals = { AF: [], AK: [], BF: [], BK: [] } as Record<Slot, number[]>;
   const htft = [0, 1, 2].map(() => [0, 0, 0]);
-  if (!draws.length) draws = [rates];
   const k = 1 / draws.length;
   draws.forEach((r, i) => {
     const c = core(r, N);
@@ -311,6 +322,41 @@ export function priceMatch(
     }
     c.htft.forEach((row, i) => row.forEach((v, j) => (htft[i][j] += v * k)));
   });
+  return { full, half, pNone, qFirst, pGoals, htft };
+}
+
+export function priceMatch(
+  params: ModelParams,
+  lineup: Lineup,
+  playerName: (id: string) => string,
+  opts: Partial<PricingOptions> = {},
+): MatchPricing {
+  const o = { ...DEFAULT_PRICING, ...opts };
+  const T = HALF_MS / 1000;
+  // Maç geneli pazarlar: takımların en iyi dizilişi. Oyuncu pazarları: oyuncunun başladığı mevki (maç boyu o
+  // mevkide kaldığı varsayılır; sadece o mevkideyken attığı goller sayılır).
+  const eff = bestArrangement(params, lineup);
+  const rates = slotRates(params, eff);
+  const prep = (l: Lineup) => {
+    const r0 = slotRates(params, l);
+    return predictiveDraws(params, l, o.draws) ?? [r0];
+  };
+  let dEff = prep(eff);
+  let dOrig = eff === lineup ? dEff : prep(lineup);
+  // Belirsizlik örnekleri varsa sonuç dağılımları onların ortalamasıdır (posterior predictive)
+  const mus = [...dEff, ...dOrig].map((r) => Math.max(r.AF + r.AK, r.BF + r.BK) * T).sort((a, b) => a - b);
+  const maxMu = mus[Math.floor(mus.length * 0.999)] ?? mus[mus.length - 1];
+  const N = Math.min(o.maxGoalsPerHalf, Math.ceil(maxMu + 6 * Math.sqrt(maxMu) + 6));
+  // aşırı uç örnekler (kesme sınırının dışına taşan) ortalamayı bozmasın
+  const keep = (r: Record<Slot, number>) => Math.max(r.AF + r.AK, r.BF + r.BK) * T * 2 < 2 * N - 6 * Math.sqrt(2 * N);
+  dEff = dEff.filter(keep);
+  dOrig = dOrig.filter(keep);
+  if (!dEff.length) dEff = [rates];
+  if (!dOrig.length) dOrig = [slotRates(params, lineup)];
+  const A = aggregate(dEff, N);
+  const P = dOrig === dEff ? A : aggregate(dOrig, N);
+  const { full, half, htft } = A;
+  const { pNone, qFirst, pGoals } = P;
 
   let pA = 0, pD = 0, pB = 0, eA = 0, eB = 0, pBtts = 0;
   const totalDist: number[] = [];
@@ -459,24 +505,25 @@ export function priceMatch(
     const pid = lineup[s];
     const team = s[0] as Team;
     const name = playerName(pid);
-    const roleTxt = s[1] === 'F' ? 'forvet' : 'kaleci';
+    const role = s[1] as 'F' | 'K';
+    const roleTxt = role === 'F' ? 'forvetken' : 'kaleciyken';
     markets.push(
-      market(`pg_${pid}`, `${name} (${roleTxt}) Gol Atar`, [
-        { code: 'Y', label: 'Evet', rule: { k: 'pg', player: pid, yes: true }, prob: 1 - pNone[s], allowed: teamOf(team) },
-        { code: 'N', label: 'Hayır', rule: { k: 'pg', player: pid, yes: false }, prob: pNone[s], allowed: [] },
+      market(`pg_${pid}`, `${name} ${roleTxt} gol atar`, [
+        { code: 'Y', label: 'Evet', rule: { k: 'pg', player: pid, yes: true, role }, prob: 1 - pNone[s], allowed: teamOf(team) },
+        { code: 'N', label: 'Hayır', rule: { k: 'pg', player: pid, yes: false, role }, prob: pNone[s], allowed: [] },
       ], o),
     );
     const gl = mainLine(pGoals[s]);
     const glTxt = gl.toFixed(1).replace('.', ',');
     const po = overProb(pGoals[s], gl);
     markets.push(
-      market(`pgl_${pid}`, `${name} Gol Sayısı ${glTxt} Alt/Üst`, [
+      market(`pgl_${pid}`, `${name} ${roleTxt} gol sayısı ${glTxt} Alt/Üst`, [
         // rakip oyuncunun golüne sadece alt oynanabilir
-        { code: 'U', label: `${glTxt} Alt`, rule: { k: 'pgl', player: pid, line: gl, side: 'under' }, prob: 1 - po, allowed: teamOf(team === 'A' ? 'B' : 'A') },
-        { code: 'O', label: `${glTxt} Üst`, rule: { k: 'pgl', player: pid, line: gl, side: 'over' }, prob: po, allowed: teamOf(team) },
+        { code: 'U', label: `${glTxt} Alt`, rule: { k: 'pgl', player: pid, line: gl, side: 'under', role }, prob: 1 - po, allowed: teamOf(team === 'A' ? 'B' : 'A') },
+        { code: 'O', label: `${glTxt} Üst`, rule: { k: 'pgl', player: pid, line: gl, side: 'over', role }, prob: po, allowed: teamOf(team) },
       ], o),
     );
-    fg.push({ code: pid, label: name, rule: { k: 'fg', player: pid }, prob: qFirst[s], allowed: teamOf(team) });
+    fg.push({ code: pid, label: `${name} (${role === 'F' ? 'forvetken' : 'kaleciyken'})`, rule: { k: 'fg', player: pid, role }, prob: qFirst[s], allowed: teamOf(team) });
   }
   markets.push(market('fg', 'İlk Golü Atan', fg, o));
 
