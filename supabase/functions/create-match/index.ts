@@ -6,7 +6,7 @@ import { cors, HttpError, isUuid, json } from '../_shared/http.ts';
 import { encodeDraws } from '../_shared/combo.ts';
 import { fitForLineup, roleImpact, slotRates, type MatchRecord } from '../_shared/model.ts';
 import { notifyOpen } from '../_shared/notify.ts';
-import { predictiveDraws, priceMatch } from '../_shared/pricing.ts';
+import { bestArrangement, predictiveDraws, priceMatch } from '../_shared/pricing.ts';
 import type { Lineup } from '../_shared/types.ts';
 
 const URL = Deno.env.get('SUPABASE_URL')!;
@@ -70,7 +70,12 @@ Deno.serve(async (req) => {
     if (ce) throw new HttpError(400, ce.message);
     // kombine kupon için model örnekleri (yazılamazsa maç yine açılır; sadece kombine olmaz)
     const draws = predictiveDraws(model, l, 2000) ?? [slotRates(model, l)];
-    const { error: se } = await svc.from('match_sims').insert({ match_id: matchId, draws: encodeDraws(draws) });
+    // ikinci yarı: takım devre arasında en iyi dizilişe geçebilir
+    const l2 = bestArrangement(model, l);
+    const draws2 = l2 === l ? null : (predictiveDraws(model, l2, 2000) ?? [slotRates(model, l2)]);
+    const { error: se } = await svc.from('match_sims').insert({
+      match_id: matchId, draws: encodeDraws(draws), draws2: draws2 ? encodeDraws(draws2) : null, lineup2: draws2 ? l2 : null,
+    });
     if (se) console.error('match_sims', se.message);
     // şike cezası yüzünden bahise kapalı maç için "bahisler açıldı" bildirimi gönderilmez
     const { data: nb } = await svc.from('matches').select('no_bets').eq('id', matchId).single();

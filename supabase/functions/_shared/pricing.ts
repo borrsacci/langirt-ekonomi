@@ -160,15 +160,21 @@ interface Core {
  *   P(maç a:b) = Σ_j C(2,j) p^j (1−p)^(2−j) · Pois(a−j; 360λA) · Pois(b−2+j; 360λB)
  * İlk yarı aynı şekilde tek son topla. (Konvolüsyonla birebir aynı sonuç, ~1000 kat hızlı.)
  */
-function core(rates: Record<Slot, number>, N: number): Core {
+function core(rates: Record<Slot, number>, N: number, rates2: Record<Slot, number> = rates): Core {
+  // rates: ilk yarı (girilen mevkiler); rates2: ikinci yarı (devre arası mevki değişikliğinden sonra)
   const lamA = rates.AF + rates.AK;
   const lamB = rates.BF + rates.BK;
+  const lamA2 = rates2.AF + rates2.AK;
+  const lamB2 = rates2.BF + rates2.BK;
   const T = HALF_MS / 1000;
   const pA = lamA + lamB > 0 ? lamA / (lamA + lamB) : 0.5;
+  const pA2 = lamA2 + lamB2 > 0 ? lamA2 / (lamA2 + lamB2) : 0.5;
   const half = halfDistribution(lamA, lamB, N);
-  const PA = poissonPmf(2 * T * lamA, 2 * N);
-  const PB = poissonPmf(2 * T * lamB, 2 * N);
-  const w = [(1 - pA) ** 2, 2 * pA * (1 - pA), pA ** 2]; // j = A'nın son top golü sayısı
+  const half2 = rates2 === rates ? half : halfDistribution(lamA2, lamB2, N);
+  // iki yarının süre içi golleri bağımsız Poisson → toplamları da Poisson; son toplar yarı başına ayrı olasılıkla
+  const PA = poissonPmf(T * (lamA + lamA2), 2 * N);
+  const PB = poissonPmf(T * (lamB + lamB2), 2 * N);
+  const w = [(1 - pA) * (1 - pA2), pA * (1 - pA2) + (1 - pA) * pA2, pA * pA2]; // j = A'nın son top golü sayısı
   const size = 2 * N + 3;
   const full: number[][] = Array.from({ length: size }, () => new Array(size).fill(0));
   for (let j = 0; j <= 2; j++)
@@ -193,12 +199,14 @@ function core(rates: Record<Slot, number>, N: number): Core {
   const off = N + 1;
   const diff = new Array(2 * off + 1).fill(0);
   half.forEach((row, a) => row.forEach((v, b) => (diff[a - b + off] += v)));
+  const diff2 = half2 === half ? diff : new Array(2 * off + 1).fill(0);
+  if (half2 !== half) half2.forEach((row, a) => row.forEach((v, b) => (diff2[a - b + off] += v)));
   const idx = (d: number) => (d > 0 ? 0 : d === 0 ? 1 : 2);
   const htft = [0, 1, 2].map(() => [0, 0, 0]);
   diff.forEach((p1, i) => {
     if (p1 < 1e-15) return;
     const d1 = i - off;
-    diff.forEach((p2, j) => {
+    diff2.forEach((p2, j) => {
       if (p2 < 1e-15) return;
       htft[idx(d1)][idx(d1 + j - off)] += p1 * p2;
     });
@@ -306,7 +314,7 @@ interface Agg {
   htft: number[][];
 }
 
-function aggregate(draws: Record<Slot, number>[], N: number): Agg {
+function aggregate(draws: Record<Slot, number>[], N: number, draws2?: Record<Slot, number>[]): Agg {
   let full: number[][] = [], half: number[][] = [];
   const pNone = { AF: 0, AK: 0, BF: 0, BK: 0 } as Record<Slot, number>;
   const qFirst = { AF: 0, AK: 0, BF: 0, BK: 0 } as Record<Slot, number>;
@@ -314,7 +322,7 @@ function aggregate(draws: Record<Slot, number>[], N: number): Agg {
   const htft = [0, 1, 2].map(() => [0, 0, 0]);
   const k = 1 / draws.length;
   draws.forEach((r, i) => {
-    const c = core(r, N);
+    const c = core(r, N, draws2?.[i] ?? r);
     if (i === 0) {
       full = c.full.map((row) => row.map(() => 0));
       half = c.half.map((row) => row.map(() => 0));
@@ -339,30 +347,31 @@ export function priceMatch(
 ): MatchPricing {
   const o = { ...DEFAULT_PRICING, ...opts };
   const T = HALF_MS / 1000;
-  // Maç geneli pazarlar: takımların en iyi dizilişi. Oyuncu pazarları: oyuncunun başladığı mevki (maç boyu o
-  // mevkide kaldığı varsayılır; sadece o mevkideyken attığı goller sayılır).
+  // İlk yarı girilen mevkilerle; ikinci yarı takımın en iyi dizilişiyle (mevki sadece devre arasında değişebilir).
+  // Oyuncu pazarları: oyuncunun başladığı mevki, maç boyu o mevkide kaldığı varsayımıyla (sadece o mevkideki goller sayılır).
   const eff = bestArrangement(params, lineup);
-  const rates = slotRates(params, eff);
-  const prep = (l: Lineup) => {
-    const r0 = slotRates(params, l);
-    return predictiveDraws(params, l, o.draws) ?? [r0];
-  };
-  let dEff = prep(eff);
-  let dOrig = eff === lineup ? dEff : prep(lineup);
+  const rates = slotRates(params, lineup);
+  const rates2 = eff === lineup ? rates : slotRates(params, eff);
+  let d1 = predictiveDraws(params, lineup, o.draws) ?? [rates];
+  let d2 = eff === lineup ? d1 : (predictiveDraws(params, eff, o.draws) ?? [rates2]);
+  if (d2.length !== d1.length) d2 = d1.map(() => rates2);
   // Belirsizlik örnekleri varsa sonuç dağılımları onların ortalamasıdır (posterior predictive)
-  const mus = [...dEff, ...dOrig].map((r) => Math.max(r.AF + r.AK, r.BF + r.BK) * T).sort((a, b) => a - b);
+  const mus = [...d1, ...d2].map((r) => Math.max(r.AF + r.AK, r.BF + r.BK) * T).sort((a, b) => a - b);
   const maxMu = mus[Math.floor(mus.length * 0.999)] ?? mus[mus.length - 1];
   const N = Math.min(o.maxGoalsPerHalf, Math.ceil(maxMu + 6 * Math.sqrt(maxMu) + 6));
   // aşırı uç örnekler (kesme sınırının dışına taşan) ortalamayı bozmasın
   const keep = (r: Record<Slot, number>) => Math.max(r.AF + r.AK, r.BF + r.BK) * T * 2 < 2 * N - 6 * Math.sqrt(2 * N);
-  dEff = dEff.filter(keep);
-  dOrig = dOrig.filter(keep);
-  if (!dEff.length) dEff = [rates];
-  if (!dOrig.length) dOrig = [slotRates(params, lineup)];
-  const A = aggregate(dEff, N);
-  const P = dOrig === dEff ? A : aggregate(dOrig, N);
+  const idx = d1.map((_, i) => i).filter((i) => keep(d1[i]) && keep(d2[i]));
+  if (idx.length) {
+    d1 = idx.map((i) => d1[i]);
+    d2 = idx.map((i) => d2[i]);
+  } else {
+    d1 = [rates];
+    d2 = [rates2];
+  }
+  const A = aggregate(d1, N, d2 === d1 ? undefined : d2);
+  const { pNone, qFirst, pGoals } = A;
   const { full, half, htft } = A;
-  const { pNone, qFirst, pGoals } = P;
 
   let pA = 0, pD = 0, pB = 0, eA = 0, eB = 0, pBtts = 0;
   const totalDist: number[] = [];

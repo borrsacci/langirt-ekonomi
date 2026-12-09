@@ -758,9 +758,13 @@ function ControlPad({
   const swap = async (t: Team) => {
     const F = name(t === 'A' ? lineup.AF : lineup.BF);
     const K = name(t === 'A' ? lineup.AK : lineup.BK);
-    if (!(await confirm(`${teamName(t)} mevki değiştirsin mi?`, `${F} kaleye, ${K} forvete geçer. Her takımın maç başına tek hakkı var.`, 'Değiştir'))) return;
+    if (!(await confirm(`${teamName(t)} mevki değiştirsin mi?`, `${F} kaleye, ${K} forvete geçer. İkinci yarı boyunca böyle oynanır; geri dönüş yok.`, 'Değiştir'))) return;
     await act('swap_roles', { p_event: crypto.randomUUID(), p_team: t });
   };
+
+  // mevki sadece devre arasında değişir: ilk yarı bitti, ikinci yarı henüz başlamadı
+  const halftime =
+    match.half === 2 && !match.clock_running && match.clock_remaining_ms === 180000 && !events.some((e) => e.kind === 'goal' && e.half === 2 && !e.deleted_at);
 
   return (
     <div className="space-y-3">
@@ -789,10 +793,10 @@ function ControlPad({
             })}
             <button
               onClick={() => swap(t)}
-              disabled={hasSwapped(events, t)}
+              disabled={hasSwapped(events, t) || !halftime}
               className="flex h-10 w-full items-center justify-center gap-1.5 rounded-xl bg-felt text-sm font-semibold text-chrome active:bg-felt-2 disabled:opacity-35"
             >
-              <ArrowLeftRight size={15} /> {hasSwapped(events, t) ? 'Mevki değişti' : 'Mevki değiş'}
+              <ArrowLeftRight size={15} /> {hasSwapped(events, t) ? 'Mevki değişti' : halftime ? 'Mevki değiş' : match.half === 1 ? 'Mevki: devre arasında' : 'Mevki değişmedi'}
             </button>
           </div>
         ))}

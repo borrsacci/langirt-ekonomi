@@ -161,12 +161,15 @@ describe('model', () => {
       const e = priceMatch(fit, l, names).probs;
       expect(Math.abs(t.A - e.A)).toBeLessThan(0.07);
     }
-    // takımlar maç içinde yer değiştirebildiği için kasa en iyi dizilişi varsayar: yanlış başlayan kadro aynı fiyatlanır
+    // mevki sadece devre arasında değişir: ilk yarı girilen mevkilerle, ikinci yarı en iyi dizilişle fiyatlanır.
+    // Yanlış başlayan kadro ilk yarıda gerçekten zayıf → biraz daha düşük ama tamamen yanlış dizilişten yüksek.
     const wrong = { AF: 'wall', AK: 'ace', BF: 'mid3', BK: 'mid4' } as Lineup;
     expect(bestArrangement(fit, wrong)).toMatchObject({ AF: 'ace', AK: 'wall' });
     const pr1 = priceMatch(fit, { AF: 'ace', AK: 'wall', BF: 'mid3', BK: 'mid4' }, names);
     const pr2 = priceMatch(fit, wrong, names);
-    expect(pr2.probs.A).toBeCloseTo(pr1.probs.A, 9);
+    expect(pr2.probs.A).toBeLessThan(pr1.probs.A);
+    const htA = (pr: typeof pr1) => pr.markets.find((m) => m.code === 'ht')!.selections.find((x) => x.code === '1')!.prob;
+    expect(htA(pr2)).toBeLessThan(htA(pr1) - 0.01); // fark ilk yarıda
     // oyuncu pazarı başladığı mevkiye bağlı: kalecide başlayan iyi forvetin "kaleciyken" gol bahsi
     const aceK = pr2.markets.find((m) => m.code === 'pg_ace')!;
     expect(aceK.title).toContain('kaleciyken');

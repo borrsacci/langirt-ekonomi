@@ -42,10 +42,10 @@ Deno.serve(async (req) => {
     const svc = createClient(URL, SERVICE, { auth: { persistSession: false } });
     let sims = cache.get(matchId)?.sims;
     if (!sims) {
-      const { data: ms } = await svc.from('match_sims').select('draws').eq('match_id', matchId).maybeSingle();
+      const { data: ms } = await svc.from('match_sims').select('draws, draws2, lineup2').eq('match_id', matchId).maybeSingle();
       if (!ms) throw new HttpError(400, 'Bu maçta kombine kupon yok (yeni açılan maçlarda var)');
       const l: Lineup = { AF: m.a_f, AK: m.a_k, BF: m.b_f, BK: m.b_k };
-      sims = simulate(decodeDraws(ms.draws), l);
+      sims = simulate(decodeDraws(ms.draws), l, undefined, undefined, ms.draws2 ? decodeDraws(ms.draws2) : undefined, (ms.lineup2 as Lineup | null) ?? undefined);
       for (const [k, v] of cache) if (Date.now() - v.at > 30 * 60_000) cache.delete(k);
       cache.set(matchId, { at: Date.now(), sims });
     }

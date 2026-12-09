@@ -220,13 +220,12 @@ d('veritabanı kuralları', () => {
     expect(e1).toMatchObject({ team: 'A', role: 'F', keeper_id: P['Tolga'], last_ball: false, half: 1 });
     expect(e1.clock_ms).toBeGreaterThanOrEqual(30_000);
     expect(e1.clock_ms).toBeLessThan(32_000);
-    // mevki değişimi: bir kez
-    await as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']);
-    await expectErr(as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']), /hakkını kullandı/);
+    // mevki değişimi sadece devre arasında
+    await expectErr(as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']), /devre arasında/);
     await advanceClock(M1, 10_000);
     const g2 = randomUUID();
-    await goal(U2, P['Tolga'], undefined, g2); // Tolga artık forvet
-    expect(await one('select team, role, keeper_id from match_events where id=$1', [g2])).toEqual({ team: 'B', role: 'F', keeper_id: P['Caner'] });
+    await goal(U2, P['Tolga'], undefined, g2); // Tolga kalecide
+    expect(await one('select team, role, keeper_id from match_events where id=$1', [g2])).toEqual({ team: 'B', role: 'K', keeper_id: P['Caner'] });
     // saat duraklat / devam
     await as(U2, 'select set_clock($1,false)', [M1]);
     const paused = await one('select clock_remaining_ms from matches where id=$1', [M1]);
@@ -248,8 +247,12 @@ d('veritabanı kuralları', () => {
     await as(U2, 'select undo_event($1,$2)', [M1, g3]);
     expect(await one('select half, last_ball from matches where id=$1', [M1])).toEqual({ half: 1, last_ball: true });
     await goal(U2, P['Burak'], 0);
+    // devre arası: mevki değişimi bir kez
+    await as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']);
+    await expectErr(as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'B']), /hakkını kullandı/);
     // 2. yarı
     await as(U2, 'select set_clock($1,true)', [M1]);
+    await expectErr(as(U2, 'select swap_roles($1,$2,$3)', [M1, randomUUID(), 'A']), /devre arasında/); // ikinci yarı başladı
     await advanceClock(M1, 50_000);
     await goal(U2, P['Caner']);
     // ağ gecikmesi: süre bitiminden hemen sonra gelen, ekranda süre varken basılmış gol son top sayılmaz
@@ -295,8 +298,8 @@ d('veritabanı kuralları', () => {
     expect(facts.firstScorer).toBe(P['Okan']);
     const sels = (await admin.query('select rule, result from selections where match_id=$1', [M1])).rows;
     for (const s of sels) expect(s.result).toBe(settleRule(s.rule, facts));
-    // Tolga kalecide başladı, forvete geçip gol attı: "Tolga kaleciyken gol atar" bahsi tutmaz
-    expect((await sel(M1, `pg_${P['Tolga']}`, 'Y').then((x) => one('select result, rule from selections where id=$1', [x.id])))).toMatchObject({ result: 'lost', rule: { role: 'K' } });
+    // Tolga kalecideyken gol attı: "Tolga kaleciyken gol atar" tutar; Burak devrede kaleye geçti, forvet golü ilk yarıda
+    expect((await sel(M1, `pg_${P['Tolga']}`, 'Y').then((x) => one('select result, rule from selections where id=$1', [x.id])))).toMatchObject({ result: 'won', rule: { role: 'K' } });
     // ödemeler
     const bets = (await admin.query('select b.*, s.result from bets b join selections s on s.id=b.selection_id where b.match_id=$1', [M1])).rows;
     const expected = { ...before };

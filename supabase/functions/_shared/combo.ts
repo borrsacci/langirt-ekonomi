@@ -64,37 +64,53 @@ function pick(weights: number[], rng: () => number): number {
   return weights.length - 1;
 }
 
-export function simulate(draws: Rates[], l: Lineup, n = COMBO.sims, seed = COMBO.seed): MatchFacts[] {
+/**
+ * Maç simülasyonu. İkinci yarı (devre arası mevki değişikliğinden sonra) ayrı örnekler ve diziliş ile oynanabilir;
+ * goller o yarıda o mevkideki oyuncuya ve mevkiye yazılır.
+ */
+export function simulate(draws: Rates[], l: Lineup, n = COMBO.sims, seed = COMBO.seed, draws2?: Rates[], l2?: Lineup): MatchFacts[] {
   const rng = mulberry32(seed);
   const T = HALF_MS / 1000;
-  const ids = SLOTS.map((s) => l[s]);
+  const L2 = l2 ?? l;
   const out: MatchFacts[] = [];
   for (let i = 0; i < n; i++) {
-    const r = draws[i % draws.length];
-    const lam = SLOTS.map((s) => r[s]);
-    const g = [0, 0, 0, 0];
-    let htA = 0, htB = 0, first = -1;
-    for (let h = 1; h <= 2; h++) {
-      const inTime = lam.map((x) => poisson(x * T, rng));
-      const last = pick(lam, rng);
-      if (h === 1) {
-        const tot = inTime[0] + inTime[1] + inTime[2] + inTime[3];
-        first = tot > 0 ? pick(inTime, rng) : last;
-      }
-      inTime.forEach((v, k) => (g[k] += v));
-      g[last]++;
-      if (h === 1) {
-        htA = g[0] + g[1];
-        htB = g[2] + g[3];
-      }
-    }
     const playerGoals: Record<string, number> = {};
     const roleGoals: Record<string, { F: number; K: number }> = {};
-    ids.forEach((id, k) => {
-      playerGoals[id] = g[k];
-      roleGoals[id] = SLOTS[k][1] === 'F' ? { F: g[k], K: 0 } : { F: 0, K: g[k] };
-    });
-    out.push({ goalsA: g[0] + g[1], goalsB: g[2] + g[3], htA, htB, playerGoals, firstScorer: ids[first], roleGoals, firstRole: SLOTS[first][1] as 'F' | 'K' });
+    for (const s of SLOTS) {
+      for (const id of [l[s], L2[s]]) {
+        playerGoals[id] ??= 0;
+        roleGoals[id] ??= { F: 0, K: 0 };
+      }
+    }
+    let gA = 0, gB = 0, htA = 0, htB = 0;
+    let firstScorer: string | null = null, firstRole: 'F' | 'K' | null = null;
+    for (let h = 1; h <= 2; h++) {
+      const lin = h === 1 ? l : L2;
+      const r = (h === 1 ? draws : (draws2 ?? draws))[i % (h === 1 ? draws : (draws2 ?? draws)).length];
+      const lam = SLOTS.map((s) => r[s]);
+      const inTime = lam.map((x) => poisson(x * T, rng));
+      const last = pick(lam, rng);
+      const g = [...inTime];
+      if (h === 1 && firstScorer === null) {
+        const tot = inTime[0] + inTime[1] + inTime[2] + inTime[3];
+        const k = tot > 0 ? pick(inTime, rng) : last;
+        firstScorer = lin[SLOTS[k]];
+        firstRole = SLOTS[k][1] as 'F' | 'K';
+      }
+      g[last]++;
+      SLOTS.forEach((s, k) => {
+        const id = lin[s];
+        playerGoals[id] += g[k];
+        roleGoals[id][s[1] as 'F' | 'K'] += g[k];
+      });
+      gA += g[0] + g[1];
+      gB += g[2] + g[3];
+      if (h === 1) {
+        htA = gA;
+        htB = gB;
+      }
+    }
+    out.push({ goalsA: gA, goalsB: gB, htA, htB, playerGoals, firstScorer, roleGoals, firstRole });
   }
   return out;
 }
