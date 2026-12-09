@@ -177,7 +177,7 @@ export function EventFeed({
 
 const statusText: Record<Bet['status'], string> = { open: 'Bekliyor', won: 'Kazandı', lost: 'Kaybetti', void: 'İade', cancelled: 'İptal' };
 
-export function BetRow({ bet, live, showUser }: { bet: Bet; live?: 'won' | 'lost' | 'void' | null; showUser?: boolean }) {
+export function BetRow({ bet, live, showUser, onCancel }: { bet: Bet; live?: 'won' | 'lost' | 'void' | null; showUser?: boolean; onCancel?: () => void }) {
   const name = usePlayerName();
   const profiles = useStore((s) => s.profiles);
   const label = betTitle(bet, name);
@@ -195,6 +195,10 @@ export function BetRow({ bet, live, showUser }: { bet: Bet; live?: 'won' | 'lost
       <div className="text-right">
         {bet.status === 'open' && live ? (
           <span className={cn('text-xs font-semibold', live === 'won' ? 'text-win' : 'text-chrome')}>{live === 'won' ? 'Şu an tutuyor' : 'Şu an tutmuyor'}</span>
+        ) : bet.status === 'open' && onCancel ? (
+          <button onClick={onCancel} className="rounded-lg bg-felt px-2.5 py-1.5 text-xs font-semibold text-chrome active:bg-felt-2">
+            İptal et
+          </button>
         ) : (
           <span
             className={cn(

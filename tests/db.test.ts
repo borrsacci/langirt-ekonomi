@@ -186,9 +186,9 @@ d('veritabanı kuralları', () => {
     await as(U5, 'select place_bet($1, 2)', [(await sel(M1, 'fg', P['Tolga'])).id]);
     expect(await bal(A)).toBe(820);
     expect(await bal(U5)).toBe(898);
-    // oranlar para akışına göre oynadığı için kupon iptali yok
-    const anyBet = await one(`select id from bets where user_id=$1 limit 1`, [U5]);
-    await expectErr(as(U5, 'select cancel_bet($1)', [anyBet.id]), /iptal edilemez/);
+    // aynı bahis türüne sonradan kupon yapıldıysa (oran oynadı) iptal yok
+    const anyBet = await one(`select id from bets where user_id=$1 and selection_id=$2`, [U5, msA.id]);
+    await expectErr(as(U5, 'select cancel_bet($1)', [anyBet.id]), /sizden sonra kupon yapıldı/);
     expect(await bal(U5)).toBe(898);
     // başkasının kuponu bahis açıkken görünmez
     expect(await as(U2, 'select * from bets where user_id=$1', [U5])).toHaveLength(0);
@@ -1005,6 +1005,29 @@ d('veritabanı kuralları', () => {
     await expectErr(as(U5, 'select place_bet($1, 5)', [s1.id]), /limitini doldurdu|en fazla/);
     await as(A, `select admin_set_bookmaker('{"sel_limit_pct": 0.05}')`);
     await expectErr(as(U2, `select admin_set_bookmaker('{"max_stake": 10}')`), /sadece admin/);
+    // kupon iptali: oranlar sonradan oynamadıysa serbest, oranlar tam eski haline döner
+    const sb = sx;
+    const ob = await get(sb.id), obN = await get(s2.id);
+    const before = await bal(U5);
+    await as(U5, 'select place_bet($1, 100)', [sb.id]);
+    expect((await get(sb.id)).o).toBeLessThan(ob.o);
+    const myB = await one(`select id from bets where user_id=$1 and selection_id=$2 and status='open'`, [U5, sb.id]);
+    expect(Number((await as(U5, 'select cancel_bet($1) n', [myB.id]))[0].n)).toBe(before);
+    expect(await bal(U5)).toBe(before);
+    expect((await get(sb.id)).o).toBe(ob.o);
+    expect((await get(s2.id)).o).toBe(obN.o);
+    expect((await one('select status from bets where id=$1', [myB.id])).status).toBe('cancelled');
+    await expectErr(as(U5, 'select cancel_bet($1)', [myB.id]), /iptal edilemez/);
+    // manipülasyon: büyük bas, karşı taraftan şişmiş oranla al, ilkini iptal et → engellenir
+    await as(U5, 'select place_bet($1, 100)', [sb.id]);
+    const big = await one(`select id from bets where user_id=$1 and selection_id=$2 and status='open'`, [U5, sb.id]);
+    await as(U5, 'select place_bet($1, 20)', [s2.id]);
+    await expectErr(as(U5, 'select cancel_bet($1)', [big.id]), /sizden sonra kupon yapıldı/);
+    // başkasının kuponu iptal edilemez
+    await expectErr(as(U3, 'select cancel_bet($1)', [big.id]), /bulunamadı/);
+    // iptal edilen kupon görev ilerlemesine sayılmaz
+    const qn = (await one(`select private.quest_progress($1,'bet',(now() at time zone 'Europe/Istanbul')::date) n`, [U5])).n;
+    expect(qn).toBe(Number((await one(`select count(*) from bets where user_id=$1 and status<>'cancelled' and created_at > now() - interval '1 day'`, [U5])).count));
     await as(A, 'select cancel_match($1)', [M]);
   });
 

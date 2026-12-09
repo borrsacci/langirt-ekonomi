@@ -238,6 +238,16 @@ function OpenView({ match }: { match: MatchRow }) {
   const canControl = useCanControl(match);
   const me = useStore((s) => s.me)!;
   const bets = useStore((s) => s.matchBets).filter((b) => b.user_id === me.id && b.status === 'open');
+  const cancelBet = async (id: string) => {
+    if (!(await confirm('Kupon iptal edilsin mi?', 'Tutar hesabınıza geri döner. Bu bahis türüne sizden sonra kupon yapıldıysa iptal edilemez.', 'İptal et'))) return;
+    try {
+      await rpc('cancel_bet', { p_bet: id });
+      await refresh('me', 'matchBets', 'myBets', 'markets');
+      toast('Kupon iptal edildi');
+    } catch (x) {
+      toast((x as Error).message, 'error');
+    }
+  };
   const markets = useStore((s) => s.markets);
   const setCurrent = useStore((s) => s.setCurrent);
   const refresh = useStore((s) => s.refresh);
@@ -282,7 +292,7 @@ function OpenView({ match }: { match: MatchRow }) {
         <Section title="Bu maçtaki kuponların">
           <Card className="divide-y divide-line/50 py-0">
             {bets.map((b) => (
-              <BetRow key={b.id} bet={withSels(b, markets.flatMap((m) => m.selections))} />
+              <BetRow key={b.id} bet={withSels(b, markets.flatMap((m) => m.selections))} onCancel={() => cancelBet(b.id)} />
             ))}
           </Card>
         </Section>
