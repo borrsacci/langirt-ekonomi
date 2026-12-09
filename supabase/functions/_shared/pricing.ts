@@ -129,6 +129,12 @@ function finalizeOdds(raw: number, prob: number, o: PricingOptions): number | nu
 }
 
 /** n-yollu (olasılıkları toplamı 1 olan) bir pazar oluşturur */
+/** Oyuncu pazarlarında "alt / hayır" seçeneklerini kapat */
+function onlyUp(m: MarketDef): MarketDef {
+  for (const s of m.selections) if (s.code === 'U' || s.code === 'N') s.odds = null;
+  return m;
+}
+
 function market(code: string, title: string, sels: Omit<SelectionDef, 'odds'>[], o: PricingOptions): MarketDef {
   const raw = applyMargin(sels.map((s) => s.prob), o.margin);
   return { code, title, selections: sels.map((s, i) => ({ ...s, odds: finalizeOdds(raw[i], s.prob, o) })) };
@@ -507,21 +513,23 @@ export function priceMatch(
     const name = playerName(pid);
     const role = s[1] as 'F' | 'K';
     const roleTxt = role === 'F' ? 'forvetken' : 'kaleciyken';
+    // Alt / "atamaz" tarafı kapalı: oyuncu mevkiden çıkınca (ör. kalecide başlayıp forvete geçince) o mevkideki
+    // golü zaten durur; bu tarafı fiyatlamak mümkün değil. Sadece "atar / üst" oynanır.
     markets.push(
-      market(`pg_${pid}`, `${name} ${roleTxt} gol atar`, [
+      onlyUp(market(`pg_${pid}`, `${name} ${roleTxt} gol atar`, [
         { code: 'Y', label: 'Evet', rule: { k: 'pg', player: pid, yes: true, role }, prob: 1 - pNone[s], allowed: teamOf(team) },
         { code: 'N', label: 'Hayır', rule: { k: 'pg', player: pid, yes: false, role }, prob: pNone[s], allowed: [] },
-      ], o),
+      ], o)),
     );
     const gl = mainLine(pGoals[s]);
     const glTxt = gl.toFixed(1).replace('.', ',');
     const po = overProb(pGoals[s], gl);
     markets.push(
-      market(`pgl_${pid}`, `${name} ${roleTxt} gol sayısı ${glTxt} Alt/Üst`, [
+      onlyUp(market(`pgl_${pid}`, `${name} ${roleTxt} gol sayısı ${glTxt} Alt/Üst`, [
         // rakip oyuncunun golüne sadece alt oynanabilir
         { code: 'U', label: `${glTxt} Alt`, rule: { k: 'pgl', player: pid, line: gl, side: 'under', role }, prob: 1 - po, allowed: teamOf(team === 'A' ? 'B' : 'A') },
         { code: 'O', label: `${glTxt} Üst`, rule: { k: 'pgl', player: pid, line: gl, side: 'over', role }, prob: po, allowed: teamOf(team) },
-      ], o),
+      ], o)),
     );
     fg.push({ code: pid, label: `${name} (${role === 'F' ? 'forvetken' : 'kaleciyken'})`, rule: { k: 'fg', player: pid, role }, prob: qFirst[s], allowed: teamOf(team) });
   }

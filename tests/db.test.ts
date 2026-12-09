@@ -170,14 +170,16 @@ d('veritabanı kuralları', () => {
     await as(A, 'select place_bet($1, 50)', [(await sel(M1, 'dc', '1X')).id]);
     await as(A, 'select place_bet($1, 10)', [(await sel(M1, `pg_${P['Caner']}`, 'Y')).id]);
     await as(A, 'select place_bet($1, 5)', [(await sel(M1, 'tg_B', 'U')).id]); // rakip takımın golüne alt
-    await as(A, 'select place_bet($1, 5)', [(await sel(M1, `pgl_${P['Burak']}`, 'U')).id]); // rakip oyuncunun golüne alt
+    // oyuncu gol pazarlarında alt / atamaz kapalı (oyuncu mevkiden çıkınca o mevkideki golü zaten durur)
+    await expectErr(as(A, 'select place_bet($1, 5)', [(await sel(M1, `pgl_${P['Burak']}`, 'U')).id]), /kapalı|kapandı/);
+    await as(A, 'select place_bet($1, 5)', [(await sel(M1, `pgl_${P['Caner']}`, 'O')).id]); // takım arkadaşına üst
     await expectErr(as(A, 'select place_bet($1, 5)', [(await sel(M1, 'tg_B', 'O')).id]), /kendi lehinize/); // rakibe üst yok
     await expectErr(as(A, 'select place_bet($1, 5)', [(await sel(M1, `pgl_${P['Burak']}`, 'O')).id]), /kendi lehinize/);
     await expectErr(as(A, 'select place_bet($1, 5)', [(await sel(M1, 'tg_A', 'U')).id]), /kendi lehinize/); // kendi takımına alt yok
     await expectErr(as(A, 'select place_bet($1, 10)', [msB.id]), /kendi lehinize/);
     await as(A, 'select place_bet($1, 10)', [msX.id]); // beraberlik oyunculara açık
     await expectErr(as(A, 'select place_bet($1, 10)', [btts.id]), /kendi lehinize/);
-    await expectErr(as(A, 'select place_bet($1, 10)', [(await sel(M1, `pg_${P['Okan']}`, 'N')).id]), /kendi lehinize/);
+    await expectErr(as(A, 'select place_bet($1, 10)', [(await sel(M1, `pg_${P['Okan']}`, 'N')).id]), /kendi lehinize|kapalı/);
     await expectErr(as(U3, 'select place_bet($1, 10)', [msA.id]), /kendi lehinize/); // Burak B takımında
     // izleyici her şeye oynayabilir
     for (const s of [msA, msB, msX, btts]) await as(U5, 'select place_bet($1, 25)', [s.id]);
