@@ -115,6 +115,137 @@ export function simulate(draws: Rates[], l: Lineup, n = COMBO.sims, seed = COMBO
   return out;
 }
 
+// ---------- devre arası mevki kararı ----------
+// Her takım devre arasında mevki değiştirip değiştirmemeye ilk yarıyı gördükten sonra karar verir.
+// Kombine oranı, takımların kupon için en iyi kararı verdiği varsayımıyla hesaplanır: ilk yarı bir kez simüle edilir,
+// ikinci yarı 4 durumda (N: kimse değiştirmez, A, B, AB) aynı rastgele sayılarla oynanır; ilk yarının kupona etki eden
+// durumu (skor, ilgili oyuncunun o mevkideki golleri) aynı olan maçlar gruplanır ve her grupta en yüksek olasılıklı durum alınır.
+
+export type Scenario = 'N' | 'A' | 'B' | 'AB';
+export const SCENARIOS: Scenario[] = ['N', 'A', 'B', 'AB'];
+
+export function swapLineup(l: Lineup, s: Scenario): Lineup {
+  const a = s === 'A' || s === 'AB', b = s === 'B' || s === 'AB';
+  return { AF: a ? l.AK : l.AF, AK: a ? l.AF : l.AK, BF: b ? l.BK : l.BF, BK: b ? l.BF : l.BK };
+}
+
+export interface HalfSims {
+  l: Lineup;
+  n: number;
+  h1: Int16Array; // sim başına 4 slot golü (son top dahil)
+  first: Int8Array; // ilk golü atan slot
+  h2: Partial<Record<Scenario, Int16Array>>;
+}
+
+function playHalf(r: Rates, rng: () => number, T: number) {
+  const lam = SLOTS.map((s) => r[s]);
+  const g = lam.map((x) => poisson(x * T, rng));
+  const tot = g[0] + g[1] + g[2] + g[3];
+  const last = pick(lam, rng);
+  const first = tot > 0 ? pick(g, rng) : last;
+  g[last]++;
+  return { g, first };
+}
+
+/** alt: değişiklik durumlarının ikinci yarı örnekleri (o durumdaki dizilişe göre slot hızları); N için draws kullanılır */
+export function simulateHalves(draws: Rates[], l: Lineup, alt: Partial<Record<Scenario, Rates[]>>, n = COMBO.sims, seed = COMBO.seed): HalfSims {
+  const T = HALF_MS / 1000;
+  const rng = mulberry32(seed);
+  const h1 = new Int16Array(n * 4);
+  const first = new Int8Array(n);
+  for (let i = 0; i < n; i++) {
+    const { g, first: f } = playHalf(draws[i % draws.length], rng, T);
+    g.forEach((v, k) => (h1[i * 4 + k] = v));
+    first[i] = f;
+  }
+  const h2: HalfSims['h2'] = {};
+  for (const sc of SCENARIOS) {
+    const ds = sc === 'N' ? draws : alt[sc];
+    if (!ds?.length) continue;
+    const rng2 = mulberry32(seed + 1); // ortak rastgele sayılar: durumlar arası fark gürültüden değil
+    const arr = new Int16Array(n * 4);
+    for (let i = 0; i < n; i++) playHalf(ds[i % ds.length], rng2, T).g.forEach((v, k) => (arr[i * 4 + k] = v));
+    h2[sc] = arr;
+  }
+  return { l, n, h1, first, h2 };
+}
+
+function factsOf(hs: HalfSims, i: number, sc: Scenario): MatchFacts {
+  const l2 = swapLineup(hs.l, sc);
+  const g2 = hs.h2[sc]!;
+  const playerGoals: Record<string, number> = {};
+  const roleGoals: Record<string, { F: number; K: number }> = {};
+  let gA = 0, gB = 0;
+  for (let h = 0; h < 2; h++) {
+    const lin = h === 0 ? hs.l : l2;
+    SLOTS.forEach((s, k) => {
+      const v = h === 0 ? hs.h1[i * 4 + k] : g2[i * 4 + k];
+      const id = lin[s];
+      playerGoals[id] = (playerGoals[id] ?? 0) + v;
+      roleGoals[id] ??= { F: 0, K: 0 };
+      roleGoals[id][s[1] as 'F' | 'K'] += v;
+      if (k < 2) gA += v;
+      else gB += v;
+    });
+  }
+  const htA = hs.h1[i * 4] + hs.h1[i * 4 + 1], htB = hs.h1[i * 4 + 2] + hs.h1[i * 4 + 3];
+  const fs = SLOTS[hs.first[i]];
+  return { goalsA: gA, goalsB: gB, htA, htB, playerGoals, roleGoals, firstScorer: hs.l[fs], firstRole: fs[1] as 'F' | 'K' };
+}
+
+/** İlk yarıdan sonra kuponun kalan şansını belirleyen durum (takımlar bunu görüp karar verir) */
+function h1Key(hs: HalfSims, i: number, rules: BetRule[]): string {
+  const g = (k: number) => hs.h1[i * 4 + k];
+  const parts: (number | string)[] = [];
+  if (rules.some((r) => ['ms', 'dc', 'ht', 'htft', 'htou', 'ou', 'tg', 'btts'].includes(r.k))) parts.push(g(0) + g(1), g(2) + g(3));
+  for (const r of rules) {
+    if (r.k !== 'pg' && r.k !== 'pgl') continue;
+    let c = 0;
+    SLOTS.forEach((s, k) => {
+      if (hs.l[s] === r.player && (!r.role || s[1] === r.role)) c += g(k);
+    });
+    parts.push(Math.min(c, r.k === 'pg' ? 1 : Math.floor(r.line) + 1));
+  }
+  return parts.join(',');
+}
+
+/** Takımların devre arasında kupon için en iyi kararı verdiği varsayımıyla birlikte tutma olasılığı */
+export function comboProbAdaptive(hs: HalfSims, rules: BetRule[]): number {
+  const scs = SCENARIOS.filter((s) => hs.h2[s]);
+  const groups = new Map<string, number[]>();
+  for (let i = 0; i < hs.n; i++) {
+    const key = h1Key(hs, i, rules);
+    let acc = groups.get(key);
+    if (!acc) groups.set(key, (acc = new Array(scs.length).fill(0)));
+    scs.forEach((sc, k) => {
+      const f = factsOf(hs, i, sc);
+      if (rules.every((r) => settleRule(r, f) === 'won')) acc![k]++;
+    });
+  }
+  let won = 0;
+  for (const acc of groups.values()) won += Math.max(...acc);
+  return won / hs.n;
+}
+
+/** Sabit bir durumda (ör. takımların en iyi dizilişi) birlikte tutma olasılığı */
+export function comboProbFixed(hs: HalfSims, rules: BetRule[], sc: Scenario): number {
+  if (!hs.h2[sc]) sc = 'N';
+  let ok = 0;
+  for (let i = 0; i < hs.n; i++) {
+    const f = factsOf(hs, i, sc);
+    if (rules.every((r) => settleRule(r, f) === 'won')) ok++;
+  }
+  return ok / hs.n;
+}
+
+/**
+ * Kombine olasılığı. Oyuncu gol bahsi (mevkiye bağlı) içeren kuponda takımlar devre arasında kupona en uygun kararı
+ * verebileceği için uyarlamalı en kötü durum; diğerlerinde tekli oranlarla aynı varsayım (ikinci yarı en iyi diziliş).
+ */
+export function comboProbFor(hs: HalfSims, rules: BetRule[], best: Scenario): number {
+  return rules.some((r) => r.k === 'pg' || r.k === 'pgl') ? comboProbAdaptive(hs, rules) : comboProbFixed(hs, rules, best);
+}
+
 /** Tüm seçimlerin birlikte tutma olasılığı */
 export function comboProb(sims: MatchFacts[], rules: BetRule[]): number {
   let ok = 0;

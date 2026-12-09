@@ -3,7 +3,7 @@
 // Oranlar sadece burada, sunucuda hesaplanır; uygulama oran gönderemez.
 import { createClient } from 'npm:@supabase/supabase-js@2';
 import { cors, HttpError, isUuid, json } from '../_shared/http.ts';
-import { encodeDraws } from '../_shared/combo.ts';
+import { encodeDraws, swapLineup } from '../_shared/combo.ts';
 import { fitForLineup, roleImpact, slotRates, type MatchRecord } from '../_shared/model.ts';
 import { notifyOpen } from '../_shared/notify.ts';
 import { bestArrangement, predictiveDraws, priceMatch } from '../_shared/pricing.ts';
@@ -70,12 +70,17 @@ Deno.serve(async (req) => {
     if (ce) throw new HttpError(400, ce.message);
     // kombine kupon için model örnekleri (yazılamazsa maç yine açılır; sadece kombine olmaz)
     const draws = predictiveDraws(model, l, 2000) ?? [slotRates(model, l)];
-    // ikinci yarı: takım devre arasında en iyi dizilişe geçebilir
-    const l2 = bestArrangement(model, l);
-    const draws2 = l2 === l ? null : (predictiveDraws(model, l2, 2000) ?? [slotRates(model, l2)]);
-    const { error: se } = await svc.from('match_sims').insert({
-      match_id: matchId, draws: encodeDraws(draws), draws2: draws2 ? encodeDraws(draws2) : null, lineup2: draws2 ? l2 : null,
-    });
+    // devre arası mevki değişikliği durumları (A, B, ikisi): ikinci yarı o dizilişin örnekleriyle oynanır
+    // en iyi diziliş hangi durum: oyuncu bahsi olmayan kombineler tekli oranlarla aynı varsayımla (ikinci yarı en iyi diziliş)
+    const best = bestArrangement(model, l);
+    const alt: Record<string, string> = {
+      best: (['N', 'A', 'B', 'AB'] as const).find((sc) => JSON.stringify(swapLineup(l, sc)) === JSON.stringify({ AF: best.AF, AK: best.AK, BF: best.BF, BK: best.BK })) ?? 'N',
+    };
+    for (const sc of ['A', 'B', 'AB'] as const) {
+      const ls = swapLineup(l, sc);
+      alt[sc] = encodeDraws(predictiveDraws(model, ls, 2000) ?? [slotRates(model, ls)]);
+    }
+    const { error: se } = await svc.from('match_sims').insert({ match_id: matchId, draws: encodeDraws(draws), alt });
     if (se) console.error('match_sims', se.message);
     // şike cezası yüzünden bahise kapalı maç için "bahisler açıldı" bildirimi gönderilmez
     const { data: nb } = await svc.from('matches').select('no_bets').eq('id', matchId).single();

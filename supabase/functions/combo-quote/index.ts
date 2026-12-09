@@ -1,7 +1,7 @@
 // Kombine kupon oranı. Kullanıcı seçimlerini gönderir; oran, maç açılırken saklanan model örneklerinden
 // simülasyonla hesaplanır ve kullanıcıya özel teklif olarak kaydedilir (place_combo bunu doğrular).
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { COMBO, comboOdds, comboProb, decodeDraws, legsKey, simulate } from '../_shared/combo.ts';
+import { COMBO, comboOdds, comboProbFor, decodeDraws, type HalfSims, legsKey, type Scenario, simulateHalves } from '../_shared/combo.ts';
 import { cors, HttpError, isUuid, json } from '../_shared/http.ts';
 import type { BetRule, Lineup } from '../_shared/types.ts';
 
@@ -10,7 +10,7 @@ const ANON = Deno.env.get('SUPABASE_ANON_KEY')!;
 const SERVICE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!;
 
 // aynı maçın simülasyonları kısa süre bellekte tutulur (sıcak çalışmada her teklif için yeniden üretilmez)
-const cache = new Map<string, { at: number; sims: ReturnType<typeof simulate> }>();
+const cache = new Map<string, { at: number; sims: HalfSims; best: Scenario }>();
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response('ok', { headers: cors });
@@ -41,15 +41,22 @@ Deno.serve(async (req) => {
 
     const svc = createClient(URL, SERVICE, { auth: { persistSession: false } });
     let sims = cache.get(matchId)?.sims;
+    let best = cache.get(matchId)?.best ?? 'N';
     if (!sims) {
-      const { data: ms } = await svc.from('match_sims').select('draws, draws2, lineup2').eq('match_id', matchId).maybeSingle();
-      if (!ms) throw new HttpError(400, 'Bu maçta kombine kupon yok (yeni açılan maçlarda var)');
+      const { data: ms } = await svc.from('match_sims').select('draws, alt').eq('match_id', matchId).maybeSingle();
+      // devre arası durumları olmayan eski maçlarda kombine yok (takımın mevki kararı fiyatlanamaz)
+      if (!ms?.alt) throw new HttpError(400, 'Bu maçta kombine kupon yok (yeni açılan maçlarda var)');
       const l: Lineup = { AF: m.a_f, AK: m.a_k, BF: m.b_f, BK: m.b_k };
-      sims = simulate(decodeDraws(ms.draws), l, undefined, undefined, ms.draws2 ? decodeDraws(ms.draws2) : undefined, (ms.lineup2 as Lineup | null) ?? undefined);
+      const alt: Partial<Record<Scenario, ReturnType<typeof decodeDraws>>> = {};
+      const raw = ms.alt as Record<string, string>;
+      best = (raw.best as Scenario) ?? 'N';
+      for (const k of ['A', 'B', 'AB'] as const) if (raw[k]) alt[k] = decodeDraws(raw[k]);
+      sims = simulateHalves(decodeDraws(ms.draws), l, alt);
       for (const [k, v] of cache) if (Date.now() - v.at > 30 * 60_000) cache.delete(k);
-      cache.set(matchId, { at: Date.now(), sims });
+      cache.set(matchId, { at: Date.now(), sims, best });
     }
-    const p = comboProb(sims, sels.map((s) => s.rule as BetRule));
+    // oyuncu bahsi varsa: takımlar devre arasında kupona en uygun mevki kararını verebilir varsayımıyla
+    const p = comboProbFor(sims, sels.map((s) => s.rule as BetRule), best);
     const odds = comboOdds(p);
     if (odds === null) {
       return json({ prob: p, odds: null, reason: p < COMBO.minProb ? 'Bu seçimler birlikte neredeyse hiç olmuyor' : 'Bu kombinasyon neredeyse kesin, bahse kapalı' });

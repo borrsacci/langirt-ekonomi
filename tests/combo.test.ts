@@ -1,8 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { COMBO, comboOdds, comboProb, decodeDraws, encodeDraws, simulate } from '../supabase/functions/_shared/combo.ts';
+import { COMBO, comboOdds, comboProb, comboProbAdaptive, comboProbFor, decodeDraws, encodeDraws, SCENARIOS, simulate, simulateHalves, swapLineup } from '../supabase/functions/_shared/combo.ts';
 import { drawTeams } from '../supabase/functions/_shared/draw.ts';
 import { emptyParams, fitForLineup, slotRates } from '../supabase/functions/_shared/model.ts';
-import { predictiveDraws, priceMatch } from '../supabase/functions/_shared/pricing.ts';
+import { bestArrangement, predictiveDraws, priceMatch } from '../supabase/functions/_shared/pricing.ts';
 import type { Lineup } from '../supabase/functions/_shared/types.ts';
 import { mulberry32, simulateMatch } from './sim.ts';
 
@@ -80,4 +80,40 @@ describe('kombine kupon', () => {
     expect(p1).toBe(p2);
     expect(Math.abs(p1 - comboProb(sims, rules))).toBeLessThan(0.002); // float32 yuvarlaması önemsiz
   });
+
+  it('devre arası mevki kararı: kombine oranı takımın kupon için en iyi kararına göre', () => {
+    // kalede başlayan iyi forvet (ace) ve forvette başlayan iyi kaleci (wall): takım devrede düzeltebilir de, düzeltmeyebilir de
+    const { model } = fitted();
+    const l: Lineup = { AF: 'wall', AK: 'ace', BF: 'mid1', BK: 'mid2' };
+    const d = predictiveDraws(model, l, 2000)!;
+    const alt = Object.fromEntries((['A', 'B', 'AB'] as const).map((sc) => [sc, predictiveDraws(model, swapLineup(l, sc), 2000)!]));
+    const hs = simulateHalves(d, l, alt);
+    const pr = priceMatch(model, l, names);
+    const R = (mc: string, sc: string) => pr.markets.find((m) => m.code === mc)!.selections.find((x) => x.code === sc)!.rule;
+    const fixed = (sc: (typeof SCENARIOS)[number], rules: ReturnType<typeof R>[]) =>
+      comboProb(simulate(d, l, COMBO.sims, COMBO.seed, sc === 'N' ? undefined : alt[sc], sc === 'N' ? undefined : swapLineup(l, sc)), rules);
+    for (const rules of [
+      [R('pgl_wall', 'O'), R('ms', '1')], // wall forvetken üst + takımı kazanır: değiştirmemek işine gelir
+      [R('pg_ace', 'Y'), R('ms', '1')], // ace kaleciyken gol + kazanır
+      [R('ms', '1'), R('ht', '1')],
+      [R('ms', '2'), R('pg_mid1', 'Y')],
+    ]) {
+      if (rules.length < 2) continue;
+      const pa = comboProbAdaptive(hs, rules);
+      for (const sc of SCENARIOS) expect(pa).toBeGreaterThanOrEqual(fixed(sc, rules) - 0.01);
+    }
+    // eski açık: "wall forvetken üst + Mavi kazanır" artık değiştirmeme durumuna göre (≈ %44) fiyatlanır, 19 oran çıkmaz
+    const ex = comboProbAdaptive(hs, [R('pgl_wall', 'O'), R('ms', '1')]);
+    expect(ex).toBeGreaterThan(fixed('N', [R('pgl_wall', 'O'), R('ms', '1')]) - 0.01);
+    expect(comboOdds(ex)!).toBeLessThan(3);
+    // oyuncu bahsi olmayan kombine: tekli oranlarla aynı varsayım (ikinci yarı en iyi diziliş = A değişir)
+    expect(bestArrangement(model, l)).toMatchObject(swapLineup(l, 'A'));
+    for (const rules of [[R('ms', '2'), R('ht', '2')], [R('ms', '1'), R('ht', '1')]]) {
+      const pf = comboProbFor(hs, rules, 'A');
+      const old = fixed('A', rules);
+      expect(Math.abs(pf - old)).toBeLessThan(0.01);
+    }
+    expect(comboProbFor(hs, [R('pgl_wall', 'O'), R('ms', '1')], 'A')).toBe(ex);
+  });
 });
+
