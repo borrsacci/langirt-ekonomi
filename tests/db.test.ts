@@ -1073,6 +1073,42 @@ d('veritabanı kuralları', () => {
     expect(Number((await one('select fundamental from stocks where id=$1', [burak])).fundamental)).toBeCloseTo(fb0 * 0.97, 3);
     // kârlı satış → stopaj
     const r = (await as(U3, 'select sell_stock($1, 10) r', [okan]))[0].r;
+    // 300+ kuralları: fiyat 300'ü bir kez geçince kalıcı
+    const held = (await one('select held from stocks where id=$1', [okan])).held;
+    await admin.query('update stocks set fundamental = $2 where id = $1', [okan, 310 / (0.6 + 0.8 * held / 1000)]);
+    await admin.query(`select private.stock_log($1, 'admin')`, [okan]);
+    expect(await one('select premium, description from stocks where id=$1', [okan])).toMatchObject({ premium: true, description: expect.stringContaining('kaleden') });
+    await admin.query('update stocks set fundamental = $2 where id = $1', [okan, 250 / (0.6 + 0.8 * held / 1000)]);
+    await admin.query(`select private.stock_log($1, 'admin')`, [okan]);
+    expect((await one('select premium from stocks where id=$1', [okan])).premium).toBe(true); // 300 altında da geçerli
+    const pm = async (lineup: Record<string, string>, goals: [string, number | null][]) => {
+      const M2 = await createMatch(A, lineup);
+      await as(U2, 'select start_match($1)', [M2]);
+      for (const [pl] of goals) await as(U2, 'select (record_goal($1,$2,$3,null)).id', [M2, randomUUID(), pl]);
+      await as(U2, 'select finish_early($1)', [M2]);
+      await as(U2, 'select submit_match($1)', [M2]);
+      await voteAll(M2);
+      await as(A, 'select approve_match($1,false,null)', [M2]);
+      return M2;
+    };
+    const F = async () => Number((await one('select fundamental from stocks where id=$1', [okan])).fundamental);
+    await admin.query('update stocks set day = null where id = $1', [okan]);
+    let fa = await F();
+    // Okan kalede: 1 gol attı, takım kazandı, 1 gol yedi → +3 +1,5 −0,25 = +%4,25
+    let Mx = await pm({ AF: P['Caner'], AK: P['Okan'], BF: P['Burak'], BK: P['Tolga'] }, [[P['Okan'], null], [P['Caner'], null], [P['Burak'], null]]);
+    expect(await F()).toBeCloseTo(fa * 1.0425, 3);
+    expect((await one(`select note from stock_prices where stock_id=$1 and match_id=$2`, [okan, Mx])).note).toBe('Galibiyet, kaleden 1 gol, takım 1 gol yedi');
+    // Okan forvette: 2 gol attı, kaybetti (2-3) → −4 +1 −0,75 = −%3,75
+    fa = await F();
+    await pm({ AF: P['Okan'], AK: P['Caner'], BF: P['Burak'], BK: P['Tolga'] }, [[P['Okan'], null], [P['Okan'], null], [P['Burak'], null], [P['Burak'], null], [P['Tolga'], null]]);
+    expect(await F()).toBeCloseTo(fa * (1 - 0.0375), 3);
+    // günlük +%10 sınırı (gün başındaki değere göre)
+    const dayF = Number((await one('select day_f from stocks where id=$1', [okan])).day_f);
+    for (let i = 0; i < 4; i++)
+      await pm({ AF: P['Caner'], AK: P['Okan'], BF: P['Burak'], BK: P['Tolga'] }, [[P['Okan'], null], [P['Okan'], null], [P['Okan'], null]]);
+    expect(await F()).toBeCloseTo(dayF * 1.1, 3);
+    // 300'ün altındaki diğer oyuncular eski kurallarla
+    expect((await one('select premium from stocks where player_id=$1', [P['Burak']])).premium).toBe(false);
     expect(Number(r.profit)).toBeGreaterThan(0);
     expect(Number(r.tax)).toBeCloseTo(Math.round(Number(r.profit) * 10) / 100, 2);
     // mum grafik
