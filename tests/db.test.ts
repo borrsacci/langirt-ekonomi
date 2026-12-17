@@ -1081,7 +1081,7 @@ d('veritabanı kuralları', () => {
     await admin.query('update stocks set fundamental = $2 where id = $1', [okan, 250 / (0.6 + 0.8 * held / 1000)]);
     await admin.query(`select private.stock_log($1, 'admin')`, [okan]);
     expect((await one('select premium from stocks where id=$1', [okan])).premium).toBe(true); // 300 altında da geçerli
-    const pm = async (lineup: Record<string, string>, goals: [string, number | null][]) => {
+    const pm = async (lineup: { AF: string; AK: string; BF: string; BK: string }, goals: [string, number | null][]) => {
       const M2 = await createMatch(A, lineup);
       await as(U2, 'select start_match($1)', [M2]);
       for (const [pl] of goals) await as(U2, 'select (record_goal($1,$2,$3,null)).id', [M2, randomUUID(), pl]);
