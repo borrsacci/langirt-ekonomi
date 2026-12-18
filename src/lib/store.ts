@@ -79,6 +79,7 @@ const fixEvent = (e: any): SportsEvent => num(e, ['odds_home', 'odds_draw', 'odd
 let channel: RealtimeChannel | null = null;
 let poll: ReturnType<typeof setInterval> | null = null;
 let generation = 0;
+let allBetsLoaded = false; // "Tüm kuponlar" ekranı açılınca yüklenir, sonra canlı güncellenir
 const pending = new Set<Part>();
 let timer: ReturnType<typeof setTimeout> | null = null;
 
@@ -234,6 +235,7 @@ export const useStore = create<State>((set, get) => {
       if (data) set({ myBets: await withLegs(data.map(fixBet)) });
     },
     allBets: async () => {
+      allBetsLoaded = true;
       const { data } = await supabase
         .from('bets')
         .select('*, selection:selections(*, market:markets(*)), match:matches(*)')
@@ -311,20 +313,24 @@ export const useStore = create<State>((set, get) => {
       const me = get().me;
       if (me?.status === 'active') {
         rpc('finalize_periods').catch(() => null);
-        await Promise.all([get().refresh('access', 'fixes', 'bank', 'achievements', 'estate', 'sportsCoupons', 'profiles', 'players', 'current', 'myBets', 'allBets', 'queue', 'history', 'leaderboard'), get().syncClock()]);
+        // önce ekranı açmak için gerekenler (maç, oranlar, isimler); geri kalanı arkadan gelir
+        await Promise.all([get().refresh('access', 'profiles', 'players', 'current'), get().syncClock()]);
         if (gen !== generation) return;
+        set({ booted: true });
+        get().refresh('myBets', 'queue', 'bank', 'leaderboard', 'history', 'fixes', 'achievements', 'estate', 'sportsCoupons');
         channel = supabase
           .channel(`db-${gen}-${Date.now()}`)
           .on('postgres_changes', { event: '*', schema: 'public', table: 'matches' }, (p: any) => {
             const st = p.new?.status;
             const parts: Part[] = ['current', 'queue', 'myBets'];
             if (st === 'approved' || st === 'rejected' || st === 'cancelled') {
-              parts.push('history', 'leaderboard', 'me', 'allBets', 'achievements', 'estate', 'bank');
+              parts.push('history', 'leaderboard', 'me', 'achievements', 'estate', 'bank');
+              if (allBetsLoaded) parts.push('allBets');
               // biten haftanın/ayın son maçı sonuçlandıysa dönem ödüllerini öder (tekrar ödemez)
               rpc('finalize_periods').catch(() => null);
             }
             // maç bitince o maçın bütün kuponları görünür olur
-            if (st === 'review' || st === 'pending') parts.push('allBets', 'matchBets', 'leaderboard');
+            if (st === 'review' || st === 'pending') parts.push('matchBets', 'leaderboard', ...(allBetsLoaded ? (['allBets'] as Part[]) : []));
             if (p.new?.id && p.new.id === get().current?.id) {
               // canlı skor için gelen satırı beklemeden uygula
               if ((p.new.version ?? 0) >= (get().current?.version ?? 0)) set({ current: { ...get().current!, ...p.new } });
@@ -332,7 +338,7 @@ export const useStore = create<State>((set, get) => {
             schedule(...parts);
           })
           .on('postgres_changes', { event: '*', schema: 'public', table: 'match_events' }, () => schedule('events'))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'bets' }, () => schedule('matchBets', 'myBets', 'allBets', 'leaderboard'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'bets' }, () => schedule('matchBets', 'myBets'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'profiles' }, () => schedule('me', 'access', 'profiles', 'leaderboard'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'players' }, () => schedule('players'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'property_owners' }, () => schedule('estate'))
@@ -344,7 +350,7 @@ export const useStore = create<State>((set, get) => {
           .on('postgres_changes', { event: '*', schema: 'public', table: 'bank_accounts' }, () => schedule('bank'))
           .on('postgres_changes', { event: '*', schema: 'public', table: 'sports_coupons' }, () => schedule('sportsCoupons'))
           .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'sports_events' }, () => schedule('sports'))
-          .on('postgres_changes', { event: '*', schema: 'public', table: 'selections' }, () => schedule('markets', 'myBets'))
+          .on('postgres_changes', { event: '*', schema: 'public', table: 'selections' }, () => schedule('markets'))
           .subscribe((status) => {
             const online = status === 'SUBSCRIBED';
             set({ online });

@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { ruleText } from '../../supabase/functions/_shared/settle.ts';
 import { betNet, betWin, coin, odds, signed, when } from '../lib/format';
 import { useStore, usePlayerName } from '../lib/store';
@@ -88,9 +89,18 @@ export function totals(bets: Bet[]) {
   return { staked, ret, net: Math.round((ret - staked) * 100) / 100, won, settled, open };
 }
 
+/** "Tüm kuponlar" sadece gösterildiğinde yüklenir (açılışı yavaşlatmasın) */
+function useAllBets(on = true) {
+  const refresh = useStore((s) => s.refresh);
+  useEffect(() => {
+    if (on) refresh('allBets');
+  }, [on, refresh]);
+}
+
 /** Herkesin kuponları, maç maç gruplanmış */
 export function AllBetsByMatch() {
   const bets = useStore((s) => s.allBets);
+  useAllBets();
   const name = usePlayerName();
   const profiles = useStore((s) => s.profiles);
   const groups = new Map<string, Bet[]>();
@@ -152,6 +162,7 @@ export function AllBetsByMatch() {
 /** Bir kişinin tüm (görünen) kuponları ve toplam kâr/zararı */
 export function UserBetsSheet({ userId, onClose }: { userId: string | null; onClose: () => void }) {
   const all = useStore((s) => s.allBets);
+  useAllBets(!!userId);
   const profiles = useStore((s) => s.profiles);
   const bets = all.filter((b) => b.user_id === userId);
   const t = totals(bets);
